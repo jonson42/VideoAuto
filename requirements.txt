@@ -1,0 +1,26 @@
+# === News Crawling & Parsing ===
+feedparser>=6.0.11
+requests>=2.32.3
+beautifulsoup4>=4.12.3
+
+# === AI Summarization (Gemini & OpenAI) ===
+google-genai>=1.0.0
+openai>=1.58.0
+
+# === Text-to-Speech (Microsoft Edge TTS) ===
+edge-tts>=7.0.0
+
+# === Video & Image Processing ===
+moviepy>=2.1.2
+Pillow>=10.4.0,<12.0.0
+numpy>=1.26.4
+
+# === Scheduling ===
+APScheduler>=3.10.4
+tzdata>=2024.2
+
+# === Auto Upload (Playwright optional for TikTok browser automation) ===
+playwright>=1.49.0
+
+# === Environment Variables ===
+python-dotenv>=1.0.1
