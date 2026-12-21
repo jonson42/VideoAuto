@@ -100,7 +100,7 @@ class NewsSummarizer:
         self.gemini_api_key = os.getenv("GEMINI_API_KEY") or self.ai_cfg.get(
             "gemini_api_key", ""
         )
-        self.gemini_model = self.ai_cfg.get("gemini_model", "gemini-2.5-flash")
+        self.gemini_model = self.ai_cfg.get("gemini_model", "gemini-3.5-flash-lite")
 
         self.openai_api_key = os.getenv("OPENAI_API_KEY") or self.ai_cfg.get(
             "openai_api_key", ""
@@ -147,15 +147,40 @@ class NewsSummarizer:
         from google.genai import types
 
         client = genai.Client(api_key=self.gemini_api_key)
-        response = client.models.generate_content(
-            model=self.gemini_model,
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=self.temperature,
-                response_mime_type="application/json",
-            ),
-        )
+        fallback_model = "gemini-3.5-flash-lite"
+        try:
+            response = client.models.generate_content(
+                model=self.gemini_model,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    temperature=self.temperature,
+                    response_mime_type="application/json",
+                ),
+            )
+        except Exception as exc:
+            err_msg = str(exc)
+            if (
+                ("NOT_FOUND" in err_msg or "404" in err_msg)
+                and self.gemini_model != fallback_model
+            ):
+                logger.warning(
+                    "Model Gemini '%s' không còn khả dụng -> tự động chuyển sang '%s'.",
+                    self.gemini_model,
+                    fallback_model,
+                )
+                self.gemini_model = fallback_model
+                response = client.models.generate_content(
+                    model=fallback_model,
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        temperature=self.temperature,
+                        response_mime_type="application/json",
+                    ),
+                )
+            else:
+                raise
         if not response.text:
             raise RuntimeError("Gemini API trả về nội dung rỗng.")
         return response.text
