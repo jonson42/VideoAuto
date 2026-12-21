@@ -303,7 +303,7 @@ class StudioAPI:
             "header_badge": video.get("header_badge", "TIN NÓNG 24H"),
             "export_platforms": video.get("export_platforms", ["tiktok", "facebook"]),
             "facebook_format": video.get("facebook_format", "reel"),
-            "facebook_bg_mode": video.get("facebook_bg_mode", "blur_bg"),
+            "facebook_bg_mode": video.get("facebook_bg_mode", "cover"),
             "facebook_header_badge": video.get("facebook_header_badge", "BẢN TIN 24H"),
             "facebook_footer": video.get(
                 "facebook_footer", "Theo dõi Page để cập nhật tin nóng mỗi ngày"
@@ -368,7 +368,7 @@ class StudioAPI:
                 str(payload.get("facebook_format", "reel")).strip().lower() or "reel"
             )
             self.config["video"]["facebook_bg_mode"] = (
-                str(payload.get("facebook_bg_mode", "blur_bg")).strip().lower() or "blur_bg"
+                str(payload.get("facebook_bg_mode", "cover")).strip().lower() or "cover"
             )
             self.config["video"]["facebook_header_badge"] = (
                 str(payload.get("facebook_header_badge", "")).strip() or "BẢN TIN 24H"
@@ -673,6 +673,9 @@ class StudioAPI:
             platform = ""
             resolution = ""
             source = ""
+            topic = ""
+            facebook_topics: list[str] = []
+            pinned_comment = ""
             if meta_file.is_file():
                 try:
                     meta = json.loads(meta_file.read_text(encoding="utf-8"))
@@ -682,6 +685,11 @@ class StudioAPI:
                     full_caption = meta.get("full_caption") or meta.get("caption", "")
                     platform = str(meta.get("platform", "")).lower().strip()
                     resolution = str(meta.get("resolution", "")).strip()
+                    topic = str(meta.get("topic", "")).strip()
+                    raw_topics = meta.get("facebook_topics") or []
+                    if isinstance(raw_topics, list):
+                        facebook_topics = [str(t).strip() for t in raw_topics if str(t).strip()]
+                    pinned_comment = str(meta.get("pinned_comment", "")).strip()
                 except Exception:
                     pass
             if not platform:
@@ -712,6 +720,9 @@ class StudioAPI:
                     "full_caption": full_caption,
                     "platform": platform,
                     "resolution": resolution,
+                    "topic": topic,
+                    "facebook_topics": ", ".join(facebook_topics),
+                    "pinned_comment": pinned_comment,
                     "created": mtime,
                     "size": size_mb,
                 }

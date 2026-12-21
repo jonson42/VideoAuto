@@ -153,8 +153,11 @@ class NewsCrawler:
             self.crawler_cfg.get("max_entries_per_feed", 15)
         )
         self.min_images: int = int(self.crawler_cfg.get("min_images", 2))
-        self.max_images: int = int(self.crawler_cfg.get("max_images", 3))
-        self.min_image_width: int = int(self.crawler_cfg.get("min_image_width", 450))
+        self.max_images: int = int(self.crawler_cfg.get("max_images", 5))
+        self.min_image_width: int = int(self.crawler_cfg.get("min_image_width", 600))
+        self.fallback_image_width: int = int(
+            self.crawler_cfg.get("fallback_image_width", 450)
+        )
         self.timeout: int = int(self.crawler_cfg.get("request_timeout", 15))
         self.temp_dir = Path(self.general_cfg.get("temp_dir", "temp"))
 
@@ -274,11 +277,16 @@ class NewsCrawler:
     def _download_quality_images(
         self, image_urls: list[str], dest_dir: Path
     ) -> list[Path]:
+        """
+        Tải ảnh và ưu tiên các ảnh có độ phân giải cao (>= min_image_width),
+        tránh ảnh quá dẹt (banner) hoặc quá nhỏ gây mờ khi dựng video HD 1080x1920.
+        """
         dest_dir.mkdir(parents=True, exist_ok=True)
-        saved_paths: list[Path] = []
+        high_res: list[tuple[int, Image.Image, str]] = []
+        fallback_res: list[tuple[int, Image.Image, str]] = []
 
         for idx, img_url in enumerate(image_urls):
-            if len(saved_paths) >= self.max_images:
+            if len(high_res) >= self.max_images:
                 break
             try:
                 resp = self.session.get(img_url, timeout=self.timeout)
@@ -291,7 +299,7 @@ class NewsCrawler:
 
                 with Image.open(BytesIO(resp.content)) as img:
                     width, height = img.size
-                    if width < self.min_image_width or height < 250:
+                    if width < self.fallback_image_width or height < 300:
                         logger.debug(
                             "Bỏ qua ảnh kích thước nhỏ (%dx%d): %s",
                             width,
@@ -299,20 +307,45 @@ class NewsCrawler:
                             img_url,
                         )
                         continue
-                    # Chuyển sang RGB JPEG chuẩn để tương thích tuyệt đối với MoviePy/Pillow
-                    rgb_img = img.convert("RGB")
-                    out_path = dest_dir / f"img_{len(saved_paths) + 1:02d}.jpg"
-                    rgb_img.save(out_path, format="JPEG", quality=92)
-                    saved_paths.append(out_path)
-                    logger.info(
-                        "Đã tải ảnh #%d (%dx%d) -> %s",
-                        len(saved_paths),
-                        width,
-                        height,
-                        out_path.name,
-                    )
+                    aspect = width / max(height, 1)
+                    # Loại bỏ banner siêu rộng hoặc cột quảng cáo siêu hẹp
+                    if aspect > 2.6 or aspect < 0.35:
+                        logger.debug(
+                            "Bỏ qua ảnh tỷ lệ bất thường (%dx%d): %s",
+                            width,
+                            height,
+                            img_url,
+                        )
+                        continue
+
+                    rgb_copy = img.convert("RGB").copy()
+                    area = width * height
+                    if width >= self.min_image_width and height >= 360:
+                        high_res.append((area, rgb_copy, img_url))
+                    else:
+                        fallback_res.append((area, rgb_copy, img_url))
             except Exception as exc:
                 logger.debug("Không thể tải/xử lý ảnh #%d (%s): %s", idx, img_url, exc)
+
+        # Ưu tiên ảnh độ phân giải cao nhất, chỉ lấy thêm ảnh dự phòng nếu chưa đủ
+        selected = high_res[: self.max_images]
+        if len(selected) < self.min_images and fallback_res:
+            fallback_res.sort(key=lambda item: item[0], reverse=True)
+            need = self.max_images - len(selected)
+            selected.extend(fallback_res[:need])
+
+        saved_paths: list[Path] = []
+        for idx, (_area, rgb_img, _url) in enumerate(selected, start=1):
+            out_path = dest_dir / f"img_{idx:02d}.jpg"
+            rgb_img.save(out_path, format="JPEG", quality=95, subsampling=0)
+            saved_paths.append(out_path)
+            logger.info(
+                "Đã tải ảnh HD #%d (%dx%d) -> %s",
+                idx,
+                rgb_img.width,
+                rgb_img.height,
+                out_path.name,
+            )
 
         return saved_paths
 

@@ -82,26 +82,47 @@ def _build_platform_caption_and_tags(
     caption: str,
     base_hashtags: list[str],
     source: str,
+    topic: str = "",
 ) -> tuple[str, list[str]]:
-    """Tùy chỉnh caption và hashtag riêng cho TikTok hoặc Facebook."""
-    clean_tags = [t.strip() for t in base_hashtags if t.strip()]
+    """
+    Tùy chỉnh caption và hashtag chuẩn SEO theo CHỦ ĐỀ (tránh spam hashtag chung chung
+    như #facebookreels, #fyp, #xuhuong làm loãng thuật toán phân loại chủ đề).
+    """
+    generic_ban = {
+        "#fyp",
+        "#xuhuong",
+        "#shorts",
+        "#viral",
+        "#reels",
+        "#facebookreels",
+        "#trending",
+    }
+    clean_tags = [
+        t.strip()
+        for t in base_hashtags
+        if t.strip() and t.strip().lower() not in generic_ban
+    ]
+
     if platform == "tiktok":
-        extras = ["#xuhuong", "#fyp", "#tiktoknews", "#tin24h"]
-        merged = list(dict.fromkeys(clean_tags + extras))[:8]
-        final_caption = f"{caption.strip()}\nBạn nghĩ sao? Bình luận ngay nhé!"
-        return final_caption, merged
+        merged = list(dict.fromkeys(clean_tags))[:5]
+        if len(merged) < 3:
+            for fallback in ("#tintuc24h", "#tinnong"):
+                if fallback not in merged:
+                    merged.append(fallback)
+        return caption.strip(), merged[:5]
 
     if platform == "facebook":
-        # Lọc bớt tag đặc thù TikTok, bổ sung tag chuẩn Facebook Reels/News
-        fb_filtered = [
-            t for t in clean_tags if t.lower() not in ("#fyp", "#tiktoknews", "#shorts")
-        ]
-        extras = ["#tintuc", "#bantin24h", "#facebookreels", "#tinnong"]
-        merged = list(dict.fromkeys(fb_filtered + extras))[:8]
-        final_caption = f"[{source}] {caption.strip()}\nTheo dõi Page để cập nhật tin nóng mỗi ngày."
-        return final_caption, merged
+        # Facebook Reels ưu tiên 3-5 hashtag sát chủ đề + mô tả giàu từ khóa chủ đề
+        merged = list(dict.fromkeys(clean_tags))[:5]
+        if len(merged) < 3:
+            for fallback in ("#tintuc", "#thoisu"):
+                if fallback not in merged:
+                    merged.append(fallback)
+        topic_prefix = f"Chủ đề: {topic}\n" if topic else ""
+        final_caption = f"{topic_prefix}{caption.strip()}"
+        return final_caption, merged[:5]
 
-    return caption.strip(), clean_tags[:8]
+    return caption.strip(), clean_tags[:5]
 
 
 def _build_platform_title(
@@ -134,8 +155,11 @@ def save_video_metadata(
     platform: str = "tiktok",
     resolution: str = "1080x1920",
     title: str = "",
+    topic: str = "",
+    facebook_topics: list[str] | None = None,
+    pinned_comment: str = "",
 ) -> Path:
-    """Lưu file JSON metadata đi kèm từng video nền tảng để dễ copy title/caption/hashtag."""
+    """Lưu file JSON metadata đi kèm từng video nền tảng để dễ copy title/caption/chủ đề/bình luận."""
     meta_path = output_dir / f"{video_path.stem}_meta.json"
     final_title = title.strip() or _build_platform_title(platform, headline, source)
     meta = {
@@ -143,6 +167,9 @@ def save_video_metadata(
         "resolution": resolution,
         "source": source,
         "article_url": article_url,
+        "topic": topic,
+        "facebook_topics": facebook_topics or ([topic] if topic else []),
+        "pinned_comment": pinned_comment,
         "title": final_title,
         "headline": headline,
         "caption": caption,
@@ -229,6 +256,7 @@ def process_articles(
                 spoken_script=script.spoken_script,
                 image_paths=article.image_paths,
                 platforms=platforms,
+                topic=script.topic,
             )
 
             platform_videos: dict[str, Path] = {}
@@ -239,6 +267,7 @@ def process_articles(
                     caption=script.caption,
                     base_hashtags=script.hashtags,
                     source=article.source,
+                    topic=script.topic,
                 )
                 plat_title = _build_platform_title(
                     platform=plat,
@@ -258,6 +287,9 @@ def process_articles(
                     platform=plat,
                     resolution=render_res.resolution,
                     title=plat_title,
+                    topic=script.topic,
+                    facebook_topics=script.facebook_topics,
+                    pinned_comment=script.pinned_comment,
                 )
                 platform_videos[plat] = render_res.video_path
                 platform_captions[plat] = (plat_cap, plat_tags)

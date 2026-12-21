@@ -1601,10 +1601,26 @@
           </div>
           <div>
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px;">
-              <div class="card-title" style="font-size:12.5px;">Caption &amp; Hashtag gợi ý:</div>
+              <div class="card-title" style="font-size:12.5px;">Caption &amp; Hashtag chuẩn Chủ đề:</div>
               <button class="btn-ghost" onclick="copySelectedCaption()">📋 Copy Caption</button>
             </div>
-            <textarea id="captionPreview" class="cyber-textarea" style="height:74px; padding-left:12px; font-family:'Segoe UI',sans-serif;" readonly placeholder="Chọn một video trong danh sách để xem caption & hashtag..."></textarea>
+            <textarea id="captionPreview" class="cyber-textarea" style="height:68px; padding-left:12px; font-family:'Segoe UI',sans-serif;" readonly placeholder="Chọn một video trong danh sách để xem caption & hashtag..."></textarea>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:4px;">
+                <div class="card-title" style="font-size:12px; color:#38bdf8;">🏷 Chủ đề gắn Facebook Reels (Thêm chủ đề):</div>
+                <button class="btn-ghost" onclick="copySelectedTopics()">📋 Copy</button>
+              </div>
+              <input type="text" id="topicsPreview" class="cyber-input" style="width:100%; color:#7dd3fc;" readonly placeholder="VD: Tin tức & Thời sự, Công nghệ, Kinh doanh" />
+            </div>
+            <div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:4px;">
+                <div class="card-title" style="font-size:12px; color:#34d399;">💬 Bình luận ghim gợi ý (Tăng tương tác):</div>
+                <button class="btn-ghost" onclick="copySelectedComment()">📋 Copy</button>
+              </div>
+              <input type="text" id="commentPreview" class="cyber-input" style="width:100%; color:#6ee7b7;" readonly placeholder="Gợi ý câu hỏi mở để ghim bình luận đầu tiên..." />
+            </div>
           </div>
         </div>
       </section>
@@ -1754,8 +1770,8 @@
             <div class="form-row">
               <label>Nền ảnh Facebook:</label>
               <select id="cfgFbBgMode" class="cyber-select">
-                <option value="blur_bg">blur_bg (giữ trọn ảnh)</option>
-                <option value="cover">cover (tràn khung)</option>
+                <option value="cover">cover (tràn viền - khuyến nghị FB Reels)</option>
+                <option value="blur_bg">blur_bg (nền mờ)</option>
               </select>
             </div>
             <div class="form-row">
@@ -2071,7 +2087,7 @@
         document.getElementById("cfgBgMode").value = cfg.bg_mode || "cover";
         document.getElementById("cfgBadge").value = cfg.header_badge || "TIN NÓNG 24H";
         document.getElementById("cfgFbFormat").value = cfg.facebook_format || "reel";
-        document.getElementById("cfgFbBgMode").value = cfg.facebook_bg_mode || "blur_bg";
+        document.getElementById("cfgFbBgMode").value = cfg.facebook_bg_mode || "cover";
         document.getElementById("cfgFbBadge").value = cfg.facebook_header_badge || "BẢN TIN 24H";
         document.getElementById("cfgFbFooter").value = cfg.facebook_footer || "Theo dõi Page để cập nhật tin nóng mỗi ngày";
         const plats = Array.isArray(cfg.export_platforms) ? cfg.export_platforms : ["tiktok", "facebook"];
@@ -2226,9 +2242,23 @@
     function fillMetaPreview(item) {
       document.getElementById("titlePreview").value = item ? (item.title || item.headline || "") : "";
       document.getElementById("captionPreview").value = item ? (item.full_caption || "") : "";
+      document.getElementById("topicsPreview").value = item ? (item.facebook_topics || item.topic || "") : "";
+      document.getElementById("commentPreview").value = item ? (item.pinned_comment || "") : "";
       document.getElementById("metaPlatformTag").innerHTML = item
         ? platformBadgeHtml(item.platform, item.resolution)
         : "";
+    }
+
+    function copySelectedTopics() {
+      const txt = document.getElementById("topicsPreview").value.trim();
+      if (!txt) { showToast("Video này chưa có gợi ý chủ đề.", "warning"); return; }
+      navigator.clipboard.writeText(txt).then(() => showToast("Đã copy Chủ đề gắn Facebook Reels!", "success"));
+    }
+
+    function copySelectedComment() {
+      const txt = document.getElementById("commentPreview").value.trim();
+      if (!txt) { showToast("Video này chưa có bình luận ghim gợi ý.", "warning"); return; }
+      navigator.clipboard.writeText(txt).then(() => showToast("Đã copy Bình luận ghim gợi ý!", "success"));
     }
 
     function renderOutputsTable() {

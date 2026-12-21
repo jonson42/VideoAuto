@@ -12,6 +12,7 @@ import logging
 import math
 import os
 import re
+import wave
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ from typing import Any
 import edge_tts
 import numpy as np
 import requests
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 # Tương thích mượt mà cả MoviePy 2.x và 1.x
 try:
@@ -167,14 +168,25 @@ class TTSAndVideoBuilder:
         self.pitch: str = self.tts_cfg.get("pitch", "+0Hz")
         self.subtitle_max_words: int = int(self.tts_cfg.get("subtitle_max_words", 7))
 
-        # Video settings
+        # Video settings (tối ưu chất lượng HD tràn viền, tránh bị FB/TikTok phạt viền đen)
         self.width: int = int(self.video_cfg.get("width", 1080))
         self.height: int = int(self.video_cfg.get("height", 1920))
         self.fps: int = int(self.video_cfg.get("fps", 30))
         self.bg_mode: str = str(self.video_cfg.get("bg_mode", "cover")).lower()
-        self.zoom_ratio: float = float(self.video_cfg.get("zoom_ratio", 0.10))
+        self.zoom_ratio: float = float(self.video_cfg.get("zoom_ratio", 0.14))
         self.transition_duration: float = float(
-            self.video_cfg.get("transition_duration", 0.5)
+            self.video_cfg.get("transition_duration", 0.45)
+        )
+        self.target_shot_duration: float = float(
+            self.video_cfg.get("target_shot_duration", 6.0)
+        )
+        self.video_bitrate: str = str(self.video_cfg.get("bitrate", "8000k"))
+        self.enhance_images: bool = bool(self.video_cfg.get("enhance_images", True))
+        self.show_progress_bar: bool = bool(
+            self.video_cfg.get("show_progress_bar", True)
+        )
+        self.auto_ambient_bgm: bool = bool(
+            self.video_cfg.get("auto_ambient_bgm", True)
         )
         self.header_badge: str = self.video_cfg.get("header_badge", "TIN NÓNG 24H")
         self.bg_music_path: str = self.video_cfg.get("bg_music_path", "")
@@ -560,111 +572,121 @@ class TTSAndVideoBuilder:
 
         if plat == "facebook":
             fb_format = str(self.video_cfg.get("facebook_format", "reel")).lower().strip()
-            fb_bg = str(self.video_cfg.get("facebook_bg_mode", "blur_bg")).lower().strip()
+            # Mặc định dùng 'cover' full-bleed tràn viền để tránh bị Facebook Reels phạt 'video có đường viền'
+            fb_bg = str(self.video_cfg.get("facebook_bg_mode", "cover")).lower().strip()
             fb_badge = str(self.video_cfg.get("facebook_header_badge", "BẢN TIN 24H")).strip() or "BẢN TIN 24H"
-            fb_footer = str(
-                self.video_cfg.get(
-                    "facebook_footer", "Theo dõi Page để cập nhật tin nóng mỗi ngày"
-                )
-            ).strip()
+            # Bỏ thanh footer chữ xanh lặp lại gây cảm giác template tĩnh (chỉ hiện nếu user chủ động bật show_facebook_footer)
+            fb_footer = (
+                str(self.video_cfg.get("facebook_footer", "")).strip()
+                if self.video_cfg.get("show_facebook_footer", False)
+                else ""
+            )
             if fb_format == "feed":
                 return VideoProfile(
                     platform="facebook",
                     width=1080,
                     height=1350,
                     bg_mode=fb_bg,
-                    zoom_ratio=0.06,
-                    transition_duration=0.6,
+                    zoom_ratio=0.11,
+                    transition_duration=0.45,
                     badge_text=fb_badge,
-                    badge_fill=(24, 119, 242, 245),
-                    title_bg=(10, 25, 58, 214),
-                    title_border=(56, 189, 248, 230),
+                    badge_fill=(24, 119, 242, 232),
+                    title_bg=(0, 0, 0, 0),
+                    title_border=(0, 0, 0, 0),
                     sub_text_color=(255, 255, 255, 255),
-                    sub_box_fill=(10, 32, 82, 208),
-                    sub_y_ratio=0.69,
+                    sub_box_fill=(8, 15, 32, 138),
+                    sub_y_ratio=0.71,
                     footer_text=fb_footer,
                     suffix="_facebook",
-                    top_margin_y=56,
-                    top_grad_ratio=0.32,
-                    bot_grad_ratio=0.34,
-                    title_font_size=48,
+                    top_margin_y=54,
+                    top_grad_ratio=0.20,
+                    bot_grad_ratio=0.0,
+                    title_font_size=46,
                     sub_font_size=48,
-                    badge_font_size=30,
+                    badge_font_size=28,
                 )
-            # Mặc định Facebook Reels (9:16 - 1080x1920)
+            # Mặc định Facebook Reels (9:16 - 1080x1920 tràn viền sạch, HD sắc nét)
             return VideoProfile(
                 platform="facebook",
                 width=self.width,
                 height=self.height,
                 bg_mode=fb_bg,
-                zoom_ratio=0.07,
-                transition_duration=0.6,
+                zoom_ratio=max(0.12, self.zoom_ratio),
+                transition_duration=0.45,
                 badge_text=fb_badge,
-                badge_fill=(24, 119, 242, 245),
-                title_bg=(10, 25, 58, 214),
-                title_border=(56, 189, 248, 230),
+                badge_fill=(24, 119, 242, 232),
+                title_bg=(0, 0, 0, 0),
+                title_border=(0, 0, 0, 0),
                 sub_text_color=(255, 255, 255, 255),
-                sub_box_fill=(10, 32, 82, 208),
-                sub_y_ratio=0.72,
+                sub_box_fill=(8, 15, 32, 138),
+                sub_y_ratio=0.70,
                 footer_text=fb_footer,
                 suffix="_facebook",
-                top_margin_y=120,
-                top_grad_ratio=0.28,
-                bot_grad_ratio=0.32,
-                title_font_size=52,
-                sub_font_size=52,
-                badge_font_size=34,
+                top_margin_y=118,
+                top_grad_ratio=0.19,
+                bot_grad_ratio=0.0,
+                title_font_size=48,
+                sub_font_size=50,
+                badge_font_size=30,
             )
 
-        # Mặc định: TikTok (9:16 năng động, chữ vàng nổi bật vùng an toàn)
+        # Mặc định: TikTok (9:16 tràn viền năng động, chữ vàng sắc nét vùng an toàn)
         return VideoProfile(
             platform="tiktok",
             width=self.width,
             height=self.height,
             bg_mode=self.bg_mode,
-            zoom_ratio=max(0.08, self.zoom_ratio),
+            zoom_ratio=max(0.12, self.zoom_ratio),
             transition_duration=min(0.45, self.transition_duration),
             badge_text=base_badge,
-            badge_fill=(236, 42, 92, 245),
-            title_bg=(15, 23, 42, 198),
-            title_border=(250, 204, 21, 232),
-            sub_text_color=(255, 232, 56, 255),
-            sub_box_fill=(0, 0, 0, 178),
-            sub_y_ratio=0.66,
+            badge_fill=(225, 29, 72, 232),
+            title_bg=(0, 0, 0, 0),
+            title_border=(0, 0, 0, 0),
+            sub_text_color=(255, 236, 72, 255),
+            sub_box_fill=(8, 12, 22, 132),
+            sub_y_ratio=0.68,
             footer_text="",
             suffix="_tiktok",
             top_margin_y=115,
-            top_grad_ratio=0.28,
-            bot_grad_ratio=0.32,
-            title_font_size=54,
-            sub_font_size=56,
-            badge_font_size=34,
+            top_grad_ratio=0.19,
+            bot_grad_ratio=0.0,
+            title_font_size=48,
+            sub_font_size=52,
+            badge_font_size=30,
         )
+
+    def _enhance_photo(self, img: Image.Image) -> Image.Image:
+        """Tăng nhẹ độ sắc nét, tương phản và màu sắc để video đạt chuẩn HD rõ nét."""
+        if not self.enhance_images:
+            return img
+        img = ImageEnhance.Contrast(img).enhance(1.07)
+        img = ImageEnhance.Color(img).enhance(1.08)
+        img = img.filter(ImageFilter.UnsharpMask(radius=1.4, percent=130, threshold=2))
+        return img
 
     def _prepare_base_image(
         self, image_path: Path, profile: VideoProfile | None = None
     ) -> Image.Image:
-        """Chuẩn hóa ảnh gốc theo chế độ 'cover' hoặc 'blur_bg' của từng nền tảng."""
+        """Chuẩn hóa ảnh gốc theo chế độ 'cover' (tràn viền HD) hoặc 'blur_bg'."""
         w = profile.width if profile else self.width
         h = profile.height if profile else self.height
         bg_mode = profile.bg_mode if profile else self.bg_mode
         zoom_ratio = profile.zoom_ratio if profile else self.zoom_ratio
 
         with Image.open(image_path) as raw:
-            img = raw.convert("RGB")
+            img = self._enhance_photo(raw.convert("RGB"))
 
-        scale_margin = 1.0 + zoom_ratio + 0.04
+        scale_margin = 1.0 + zoom_ratio + 0.06
         target_w = int(math.ceil(w * scale_margin))
         target_h = int(math.ceil(h * scale_margin))
 
         if bg_mode == "blur_bg":
-            # Nền làm mờ phủ kín + ảnh sắc nét căn giữa (giữ trọn nội dung ảnh báo)
             bg = self._resize_cover(img, target_w, target_h).filter(
-                ImageFilter.GaussianBlur(radius=28)
+                ImageFilter.GaussianBlur(radius=24)
             )
             fg_ratio = min(
-                (w * 0.94) / img.width,
-                (h * 0.50) / img.height,
+                (w * 0.96) / img.width,
+                (h * 0.56) / img.height,
             )
             fg_w = max(1, int(img.width * fg_ratio * scale_margin))
             fg_h = max(1, int(img.height * fg_ratio * scale_margin))
@@ -674,7 +696,6 @@ class TTSAndVideoBuilder:
             bg.paste(fg, (offset_x, offset_y))
             return bg
 
-        # Mặc định: 'cover' crop đầy khung hình
         return self._resize_cover(img, target_w, target_h)
 
     @staticmethod
@@ -695,37 +716,48 @@ class TTSAndVideoBuilder:
 
     def _build_ken_burns_clip(
         self,
-        image_path: Path,
+        base_img: Image.Image,
         duration: float,
         motion_index: int,
         profile: VideoProfile | None = None,
+        total_video_duration: float = 0.0,
+        shot_start_time: float = 0.0,
     ) -> VideoClip:
-        """Tạo VideoClip có chuyển động zoom/pan nhẹ nhàng (hiệu ứng Ken Burns)."""
-        base_img = self._prepare_base_image(image_path, profile=profile)
+        """Tạo VideoClip HD chuyển động ease-in-out đa góc kèm thanh tiến độ siêu mảnh."""
         bw, bh = base_img.size
         out_w = profile.width if profile else self.width
         out_h = profile.height if profile else self.height
         zoom_ratio = profile.zoom_ratio if profile else self.zoom_ratio
+        bar_color = (24, 119, 242) if (profile and profile.platform == "facebook") else (244, 63, 94)
 
-        # Đổi kiểu chuyển động luân phiên giữa các ảnh để video sinh động
-        mode = motion_index % 4  # 0: zoom-in, 1: zoom-out, 2: pan-right, 3: pan-left
+        mode = motion_index % 6
 
         def make_frame(t: float) -> np.ndarray:
-            progress = min(1.0, max(0.0, t / max(duration, 0.001)))
+            raw_p = min(1.0, max(0.0, t / max(duration, 0.001)))
+            progress = raw_p * raw_p * (3.0 - 2.0 * raw_p)
+
             if mode == 0:
                 zoom = 1.0 + zoom_ratio * progress
-                pan_x, pan_y = 0.5, 0.5
+                pan_x, pan_y = 0.5, 0.46
             elif mode == 1:
                 zoom = 1.0 + zoom_ratio * (1.0 - progress)
-                pan_x, pan_y = 0.5, 0.5
+                pan_x, pan_y = 0.5, 0.52
             elif mode == 2:
-                zoom = 1.0 + zoom_ratio * 0.5
-                pan_x = 0.25 + 0.5 * progress
-                pan_y = 0.5
+                zoom = 1.0 + zoom_ratio * 0.72
+                pan_x = 0.20 + 0.60 * progress
+                pan_y = 0.48
+            elif mode == 3:
+                zoom = 1.0 + zoom_ratio * 0.72
+                pan_x = 0.80 - 0.60 * progress
+                pan_y = 0.52
+            elif mode == 4:
+                zoom = 1.04 + zoom_ratio * 0.60 * progress
+                pan_x = 0.30 + 0.40 * progress
+                pan_y = 0.35 + 0.30 * progress
             else:
-                zoom = 1.0 + zoom_ratio * 0.5
-                pan_x = 0.75 - 0.5 * progress
-                pan_y = 0.5
+                zoom = 1.04 + zoom_ratio * 0.60 * (1.0 - progress)
+                pan_x = 0.70 - 0.40 * progress
+                pan_y = 0.65 - 0.30 * progress
 
             crop_w = bw / zoom
             crop_h = crop_w * (out_h / out_w)
@@ -740,9 +772,19 @@ class TTSAndVideoBuilder:
             box = (x1, y1, x1 + crop_w, y1 + crop_h)
 
             frame_img = base_img.crop(box).resize(
-                (out_w, out_h), Image.Resampling.BILINEAR
+                (out_w, out_h), Image.Resampling.BICUBIC
             )
-            return np.array(frame_img)
+            arr = np.array(frame_img)
+
+            if self.show_progress_bar and total_video_duration > 0:
+                global_p = min(
+                    1.0, max(0.0, (shot_start_time + t) / total_video_duration)
+                )
+                bar_w = int(out_w * global_p)
+                if bar_w > 0:
+                    arr[0:5, 0:bar_w] = bar_color
+
+            return arr
 
         return VideoClip(make_frame, duration=duration)
 
@@ -769,98 +811,102 @@ class TTSAndVideoBuilder:
         return lines
 
     def _render_header_overlay(
-        self, headline: str, source: str, profile: VideoProfile | None = None
+        self,
+        headline: str,
+        source: str,
+        profile: VideoProfile | None = None,
+        topic: str = "",
     ) -> np.ndarray:
-        """Vẽ lớp phủ gradient + thanh tiêu đề tin tức (tùy biến theo TikTok / Facebook)."""
+        """
+        Vẽ tiêu đề sạch KHÔNG VIỀN HỘP (borderless editorial style):
+        - Phủ bóng tối siêu nhẹ vùng trên để giữ >80% khung hình tràn viền sáng rõ.
+        - Hiển thị nhãn chủ đề rõ ràng để tăng độ nhận diện 'Có chủ đề'.
+        """
         p = profile or self._get_profile("tiktok")
         canvas = Image.new("RGBA", (p.width, p.height), (0, 0, 0, 0))
         draw = ImageDraw.Draw(canvas)
 
-        # 1. Dải gradient tối phía trên & dưới để chữ nổi bật tuyệt đối
-        top_grad_h = int(p.height * p.top_grad_ratio)
-        for y in range(top_grad_h):
-            alpha = int(205 * (1.0 - y / max(top_grad_h, 1)) ** 1.3)
-            draw.line([(0, y), (p.width, y)], fill=(10, 14, 24, alpha))
+        # 1. Phủ bóng nhẹ vùng trên (không tạo dải đen đặc)
+        if p.top_grad_ratio > 0:
+            top_grad_h = int(p.height * p.top_grad_ratio)
+            for y in range(top_grad_h):
+                alpha = int(125 * (1.0 - y / max(top_grad_h, 1)) ** 1.6)
+                draw.line([(0, y), (p.width, y)], fill=(8, 12, 22, alpha))
 
-        bot_grad_h = int(p.height * p.bot_grad_ratio)
-        for i in range(bot_grad_h):
-            y = p.height - bot_grad_h + i
-            alpha = int(215 * (i / max(bot_grad_h, 1)) ** 1.4)
-            draw.line([(0, y), (p.width, y)], fill=(10, 14, 24, alpha))
+        if p.bot_grad_ratio > 0:
+            bot_grad_h = int(p.height * p.bot_grad_ratio)
+            for i in range(bot_grad_h):
+                y = p.height - bot_grad_h + i
+                alpha = int(115 * (i / max(bot_grad_h, 1)) ** 1.6)
+                draw.line([(0, y), (p.width, y)], fill=(8, 12, 22, alpha))
 
-        # 2. Nhãn nền tảng ("TIN NÓNG 24H | SOURCE" hoặc "BẢN TIN 24H | SOURCE")
-        margin_x = 60
+        # 2. Nhãn chủ đề gọn gàng: "BẢN TIN 24H  •  <CHỦ ĐỀ>"
+        margin_x = 56
         top_y = p.top_margin_y
         badge_font = self._load_font(p.badge_font_size)
-        badge_text = f"  {p.badge_text.upper()}  |  {source.upper()}  "
+        topic_label = topic.upper() if topic else source.upper()
+        badge_text = f" {p.badge_text.upper()}  •  {topic_label} "
         badge_box = draw.textbbox((0, 0), badge_text, font=badge_font)
-        bw = badge_box[2] - badge_box[0] + 26
-        bh = badge_box[3] - badge_box[1] + 22
+        bw = min(p.width - margin_x * 2, badge_box[2] - badge_box[0] + 24)
+        bh = badge_box[3] - badge_box[1] + 20
 
         draw.rounded_rectangle(
             [margin_x, top_y, margin_x + bw, top_y + bh],
-            radius=12,
+            radius=10,
             fill=p.badge_fill,
         )
         draw.text(
-            (margin_x + 13, top_y + 8),
+            (margin_x + 12, top_y + 7),
             badge_text,
             font=badge_font,
             fill=(255, 255, 255, 255),
         )
 
-        # 3. Hộp tiêu đề chính
+        # 3. Tiêu đề trực tiếp trên ảnh KHÔNG khung viền hộp (tối đa 2 dòng gọn gàng)
         title_font = self._load_font(p.title_font_size)
-        max_text_w = p.width - margin_x * 2 - 44
-        lines = self._wrap_text(draw, headline.upper(), title_font, max_text_w)[:3]
+        max_text_w = p.width - margin_x * 2
+        lines = self._wrap_text(draw, headline, title_font, max_text_w)[:2]
 
-        line_height = int(p.title_font_size * 1.26)
-        box_top = top_y + bh + 18
-        box_bottom = box_top + len(lines) * line_height + 34
-
-        draw.rounded_rectangle(
-            [margin_x, box_top, p.width - margin_x, box_bottom],
-            radius=18,
-            fill=p.title_bg,
-            outline=p.title_border,
-            width=3,
-        )
-
-        y_cursor = box_top + 18
+        line_height = int(p.title_font_size * 1.28)
+        y_cursor = top_y + bh + 16
         for line in lines:
             draw.text(
-                (margin_x + 24, y_cursor),
+                (margin_x + 3, y_cursor + 4),
+                line,
+                font=title_font,
+                fill=(0, 0, 0, 175),
+            )
+            draw.text(
+                (margin_x, y_cursor),
                 line,
                 font=title_font,
                 fill=(255, 255, 255, 255),
-                stroke_width=2,
-                stroke_fill=(0, 0, 0, 220),
+                stroke_width=3,
+                stroke_fill=(8, 12, 22, 225),
             )
             y_cursor += line_height
 
-        # 4. Thanh kêu gọi theo dõi Page cho Facebook
+        # 4. Thanh footer tùy chọn (mặc định tắt để tránh cảm giác khung tĩnh)
         if p.footer_text:
-            footer_font = self._load_font(28)
+            footer_font = self._load_font(26)
             f_box = draw.textbbox((0, 0), p.footer_text, font=footer_font)
             fw = f_box[2] - f_box[0]
             fh = f_box[3] - f_box[1]
-            pad_x, pad_y = 36, 15
+            pad_x, pad_y = 28, 12
             pill_h = fh + pad_y * 2
             pill_w = fw + pad_x * 2
-            fy = p.height - (82 if p.height <= 1400 else 165)
+            fy = p.height - (76 if p.height <= 1400 else 150)
             fx0 = (p.width - pill_w) // 2
             draw.rounded_rectangle(
                 [fx0, fy, fx0 + pill_w, fy + pill_h],
                 radius=pill_h // 2,
-                fill=(24, 119, 242, 230),
-                outline=(125, 211, 252, 160),
-                width=2,
+                fill=(15, 23, 42, 165),
             )
             draw.text(
                 (fx0 + pad_x - f_box[0], fy + pad_y - f_box[1]),
                 p.footer_text,
                 font=footer_font,
-                fill=(255, 255, 255, 255),
+                fill=(255, 255, 255, 235),
             )
 
         return np.array(canvas)
@@ -868,14 +914,14 @@ class TTSAndVideoBuilder:
     def _render_subtitle_frame(
         self, text: str, profile: VideoProfile | None = None
     ) -> np.ndarray:
-        """Vẽ một dòng phụ đề hardsub nổi bật theo phong cách TikTok hoặc Facebook."""
+        """Vẽ phụ đề hardsub gọn, sắc nét, nền trong nhẹ không che khuất khung hình."""
         p = profile or self._get_profile("tiktok")
-        sub_h = 250
+        sub_h = 220
         canvas = Image.new("RGBA", (p.width, sub_h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(canvas)
 
         font = self._load_font(p.sub_font_size)
-        max_text_w = p.width - 130
+        max_text_w = p.width - 140
         lines = self._wrap_text(draw, text, font, max_text_w)[:2]
 
         line_h = int(p.sub_font_size * 1.28)
@@ -885,15 +931,15 @@ class TTSAndVideoBuilder:
             bbox = draw.textbbox((0, 0), line, font=font)
             max_line_w = max(max_line_w, bbox[2] - bbox[0])
 
-        pad_x, pad_y = 32, 20
-        box_w = min(p.width - 68, max_line_w + pad_x * 2)
+        pad_x, pad_y = 26, 14
+        box_w = min(p.width - 76, max_line_w + pad_x * 2)
         box_h = total_h + pad_y * 2
         x0 = (p.width - box_w) // 2
         y0 = (sub_h - box_h) // 2
 
         draw.rounded_rectangle(
             [x0, y0, x0 + box_w, y0 + box_h],
-            radius=20,
+            radius=16,
             fill=p.sub_box_fill,
         )
 
@@ -907,12 +953,45 @@ class TTSAndVideoBuilder:
                 line,
                 font=font,
                 fill=p.sub_text_color,
-                stroke_width=4 if p.platform == "tiktok" else 2,
-                stroke_fill=(0, 0, 0, 255),
+                stroke_width=4 if p.platform == "tiktok" else 3,
+                stroke_fill=(0, 0, 0, 245),
             )
             y_cursor += line_h
 
         return np.array(canvas)
+
+    @staticmethod
+    def _generate_ambient_bgm(
+        duration: float, out_wav: Path, sample_rate: int = 22050
+    ) -> Path:
+        """Tạo nhạc nền bản tin ambient nhẹ nhàng không bản quyền bằng NumPy."""
+        n_samples = int(math.ceil(duration * sample_rate))
+        t = np.linspace(0.0, duration, n_samples, endpoint=False, dtype=np.float32)
+
+        pad = (
+            0.35 * np.sin(2 * np.pi * 130.81 * t)
+            + 0.28 * np.sin(2 * np.pi * 196.00 * t)
+            + 0.20 * np.sin(2 * np.pi * 246.94 * t)
+            + 0.14 * np.sin(2 * np.pi * 293.66 * t)
+        )
+        pulse = 0.78 + 0.22 * np.sin(2 * np.pi * 1.2 * t)
+        signal = pad * pulse * 0.22
+
+        fade_in = min(n_samples, int(1.2 * sample_rate))
+        fade_out = min(n_samples, int(1.5 * sample_rate))
+        if fade_in > 0:
+            signal[:fade_in] *= np.linspace(0.0, 1.0, fade_in, dtype=np.float32)
+        if fade_out > 0:
+            signal[-fade_out:] *= np.linspace(1.0, 0.0, fade_out, dtype=np.float32)
+
+        pcm = np.clip(signal * 32767.0, -32767, 32767).astype(np.int16)
+        out_wav.parent.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(out_wav), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(pcm.tobytes())
+        return out_wav
 
     def _render_variant(
         self,
@@ -925,45 +1004,64 @@ class TTSAndVideoBuilder:
         cues: list[SubtitleCue],
         voice_duration: float,
         profile: VideoProfile,
+        topic: str = "",
     ) -> RenderResult:
-        """Dựng 1 file MP4 theo đúng thông số nền tảng từ audio/SRT đã tạo sẵn."""
+        """Dựng 1 file MP4 HD tràn viền chuyển cảnh nhịp nhàng theo từng nền tảng."""
         total_duration = voice_duration + 0.4
         out_name = f"{slug}{profile.suffix}.mp4"
         video_path = self.output_dir / out_name
         resolution = f"{profile.width}x{profile.height}"
 
+        # Tạo nhịp chuyển cảnh 5-7 giây/cảnh để tránh bị đánh dấu slideshow tĩnh
+        min_shots = max(
+            len(image_paths),
+            int(math.ceil(total_duration / max(self.target_shot_duration, 3.5))),
+        )
+        shot_count = max(1, min(min_shots, 10))
+        prepared_images = [
+            self._prepare_base_image(p, profile=profile) for p in image_paths
+        ]
+
         logger.info(
-            "Đang dựng video [%s] (%s, %.2fs, bg=%s) từ %d ảnh...",
+            "Đang dựng video HD [%s] (%s, %.2fs, %d cảnh từ %d ảnh, bg=%s)...",
             profile.platform.upper(),
             resolution,
             total_duration,
-            profile.bg_mode,
+            shot_count,
             len(image_paths),
+            profile.bg_mode,
         )
 
         clips_to_close: list[Any] = []
         try:
-            num_imgs = len(image_paths)
             trans = (
-                min(profile.transition_duration, total_duration / (num_imgs * 3))
-                if num_imgs > 1
+                min(profile.transition_duration, total_duration / (shot_count * 3))
+                if shot_count > 1
                 else 0.0
             )
-            base_slide_dur = (total_duration + trans * (num_imgs - 1)) / num_imgs
+            base_slide_dur = (total_duration + trans * (shot_count - 1)) / shot_count
 
             bg_layers: list[Any] = []
-            for idx, img_path in enumerate(image_paths):
-                slide = self._build_ken_burns_clip(
-                    img_path, base_slide_dur, idx, profile=profile
-                )
+            for idx in range(shot_count):
+                base_img = prepared_images[idx % len(prepared_images)]
                 start_t = idx * (base_slide_dur - trans)
+                slide = self._build_ken_burns_clip(
+                    base_img=base_img,
+                    duration=base_slide_dur,
+                    motion_index=idx,
+                    profile=profile,
+                    total_video_duration=total_duration,
+                    shot_start_time=start_t,
+                )
                 slide = _set_start(slide, start_t)
                 if idx > 0 and trans > 0:
                     slide = _apply_crossfade_in(slide, trans)
                 bg_layers.append(slide)
                 clips_to_close.append(slide)
 
-            header_rgba = self._render_header_overlay(headline, source, profile=profile)
+            header_rgba = self._render_header_overlay(
+                headline, source, profile=profile, topic=topic
+            )
             header_clip = _set_duration(ImageClip(header_rgba), total_duration)
             clips_to_close.append(header_clip)
 
@@ -990,9 +1088,21 @@ class TTSAndVideoBuilder:
             clips_to_close.append(voice_clip)
 
             final_audio = voice_clip
+            bgm_source: Path | None = None
+            bgm_vol = self.bg_music_volume
+
             if self.bg_music_path and Path(self.bg_music_path).is_file():
+                bgm_source = Path(self.bg_music_path)
+            elif self.auto_ambient_bgm:
+                ambient_wav = audio_path.parent / "ambient_bgm.wav"
+                if not ambient_wav.is_file():
+                    self._generate_ambient_bgm(total_duration, ambient_wav)
+                bgm_source = ambient_wav
+                bgm_vol = min(self.bg_music_volume, 0.08)
+
+            if bgm_source is not None:
                 try:
-                    bgm = AudioFileClip(self.bg_music_path)
+                    bgm = AudioFileClip(str(bgm_source))
                     clips_to_close.append(bgm)
                     if bgm.duration < total_duration:
                         loops = int(math.ceil(total_duration / bgm.duration))
@@ -1003,12 +1113,12 @@ class TTSAndVideoBuilder:
                         if MOVIEPY_V2
                         else bgm.subclip(0, total_duration)
                     )
-                    bgm = _scale_volume(bgm, self.bg_music_volume)
+                    bgm = _scale_volume(bgm, bgm_vol)
                     final_audio = CompositeAudioClip([voice_clip, bgm])
                     clips_to_close.append(final_audio)
                 except Exception as exc:
                     logger.warning(
-                        "Không thể chèn nhạc nền (%s): %s", self.bg_music_path, exc
+                        "Không thể chèn nhạc nền (%s): %s", bgm_source, exc
                     )
 
             final_video = _set_audio(final_video, final_audio)
@@ -1017,15 +1127,25 @@ class TTSAndVideoBuilder:
                 str(video_path),
                 fps=self.fps,
                 codec="libx264",
+                bitrate=self.video_bitrate,
                 audio_codec="aac",
                 audio_bitrate="192k",
                 preset="medium",
                 threads=4,
-                ffmpeg_params=["-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+                ffmpeg_params=[
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-movflags",
+                    "+faststart",
+                    "-profile:v",
+                    "high",
+                    "-level",
+                    "4.1",
+                ],
                 logger=None,
             )
 
-            logger.info("Xuất video [%s] thành công -> %s", profile.platform.upper(), video_path)
+            logger.info("Xuất video HD [%s] thành công -> %s", profile.platform.upper(), video_path)
             return RenderResult(
                 video_path=video_path,
                 audio_path=audio_path,
@@ -1049,8 +1169,9 @@ class TTSAndVideoBuilder:
         spoken_script: str,
         image_paths: list[Path],
         platforms: list[str] | None = None,
+        topic: str = "",
     ) -> dict[str, RenderResult]:
-        """Tạo giọng đọc Edge-TTS 1 lần rồi xuất video riêng cho từng nền tảng (tiktok, facebook)."""
+        """Tạo giọng đọc 1 lần rồi xuất video HD tràn viền riêng cho từng nền tảng."""
         if not image_paths:
             raise ValueError("Cần ít nhất 1 hình ảnh để dựng video.")
 
@@ -1081,6 +1202,7 @@ class TTSAndVideoBuilder:
                 cues=cues,
                 voice_duration=voice_duration,
                 profile=profile,
+                topic=topic,
             )
         return results
 
@@ -1092,6 +1214,7 @@ class TTSAndVideoBuilder:
         spoken_script: str,
         image_paths: list[Path],
         platform: str = "tiktok",
+        topic: str = "",
     ) -> RenderResult:
         """Hàm tương thích ngược: dựng 1 video cho nền tảng chỉ định."""
         variants = self.build_video_variants(
@@ -1101,5 +1224,6 @@ class TTSAndVideoBuilder:
             spoken_script=spoken_script,
             image_paths=image_paths,
             platforms=[platform],
+            topic=topic,
         )
         return next(iter(variants.values()))

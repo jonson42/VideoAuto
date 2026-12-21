@@ -26,26 +26,39 @@ class NewsScript:
     spoken_script: str
     caption: str
     hashtags: list[str] = field(default_factory=list)
+    topic: str = "Tin tức & Thời sự"
+    facebook_topics: list[str] = field(default_factory=list)
+    pinned_comment: str = ""
 
 
-SYSTEM_PROMPT = """Bạn là biên tập viên bản tin ngắn chuyên nghiệp cho TikTok/Reels tại Việt Nam.
-Nhiệm vụ: Chuyển bài báo thành một kịch bản đọc bản tin ngắn hấp dẫn, chính xác, không bịa đặt thông tin.
+SYSTEM_PROMPT = """Bạn là biên tập viên bản tin ngắn & chuyên gia tối ưu đề xuất Facebook Reels / TikTok tại Việt Nam.
+Nhiệm vụ: Chuyển bài báo thành một kịch bản đọc bản tin ngắn hấp dẫn, chính xác, không bịa đặt thông tin, đồng thời tối ưu hóa phân loại CHỦ ĐỀ (Topic) và TƯƠNG TÁC bình luận.
 
 Quy tắc bắt buộc:
 1. Độ dài phần kịch bản đọc (spoken_script): {word_count} từ (tương đương ~40-50 giây đọc).
 2. Cấu trúc kịch bản đọc:
-   - Câu mở đầu (Hook): 1 câu cực kỳ thu hút, gợi tò mò hoặc nêu ngay điểm nóng nhất.
-   - Phần thân: 2-3 câu ngắn gọn, súc tích truyền tải đúng số liệu và sự kiện chính.
-   - Câu kết (Outro): 1 câu chốt ấn tượng kèm lời kêu gọi tương tác tự nhiên (VD: "Bạn nghĩ sao về thông tin này? Hãy bình luận bên dưới và nhấn theo dõi để cập nhật tin nóng mỗi ngày nhé!").
+   - Câu mở đầu (Hook): 1 câu cực kỳ thu hút trong 3 giây đầu, nêu rõ CHỦ ĐỀ và điểm nóng nhất để thuật toán nhận diện ngay chủ đề từ âm thanh.
+   - Phần thân: 2-3 câu ngắn gọn, súc tích truyền tải đúng số liệu, bối cảnh và sự kiện chính.
+   - Câu kết (Outro): 1 câu chốt ấn tượng kèm 1 câu hỏi mở cụ thể liên quan trực tiếp đến vấn đề trong bài để kích thích người xem bình luận tranh luận.
 3. Văn phong nói tiếng Việt tự nhiên, dễ nghe, ngắt câu rõ ràng bằng dấu phẩy và dấu chấm.
 4. TUYỆT ĐỐI KHÔNG dùng markdown (*, **, #), KHÔNG dùng emoji, KHÔNG viết ký hiệu gạch đầu dòng trong `spoken_script`.
-5. `headline`: Tiêu đề hiển thị trên khung video, thật ngắn gọn và súc tích (tối đa 12 từ).
-6. Trả về DUY NHẤT một JSON hợp lệ theo định dạng sau:
+5. `headline`: Tiêu đề hiển thị đầu video, thật ngắn gọn (tối đa 10 từ) để không che khung hình.
+6. `topic`: Chọn 1 chủ đề chính phù hợp nhất trong danh sách:
+   ["Tin tức & Thời sự", "Kinh doanh & Tài chính", "Công nghệ & AI", "Thể thao", "Giải trí & Showbiz", "Đời sống & Xã hội", "Giáo dục", "Sức khỏe & Y tế", "Xe & Giao thông", "Du lịch & Ẩm thực"]
+7. `facebook_topics`: Chọn đúng 3 thẻ chủ đề cụ thể nhất để gắn vào mục "Thêm chủ đề" của Facebook Reels (VD: ["Tin tức & Thời sự", "Kinh tế", "Bất động sản"]).
+8. `caption`: 2-3 câu chuẩn SEO chứa từ khóa chính của chủ đề (tên lĩnh vực, sự kiện, địa điểm) + 1 câu hỏi mở kích thích bình luận.
+9. `hashtags`: CHỈ chọn 3-5 hashtag chuyên sâu bám sát đúng chủ đề bài viết (KHÔNG dùng hashtag rác chung chung như #fyp, #xuhuong, #shorts để tránh nhiễu thuật toán phân loại chủ đề).
+10. `pinned_comment`: 1 câu bình luận ngắn gọn, thân thiện, gợi mở tranh luận để chủ kênh tự ghim ở đầu phần bình luận.
+
+Trả về DUY NHẤT một JSON hợp lệ theo định dạng sau:
 {{
-  "headline": "Tiêu đề ngắn hiển thị đầu video",
+  "headline": "Tiêu đề ngắn tối đa 10 từ",
+  "topic": "Chủ đề chính",
+  "facebook_topics": ["Chủ đề 1", "Chủ đề 2", "Chủ đề 3"],
   "spoken_script": "Toàn bộ nội dung lời đọc liền mạch từ Hook đến Outro",
-  "caption": "Mô tả ngắn 1-2 câu hấp dẫn khi đăng TikTok/Facebook",
-  "hashtags": ["#tintuc", "#tin24h", "#tag3", "#tag4"]
+  "caption": "Mô tả chuẩn SEO 2-3 câu giàu từ khóa chủ đề kèm câu hỏi mở",
+  "hashtags": ["#chude1", "#chude2", "#chude3", "#chude4"],
+  "pinned_comment": "Câu hỏi mở để ghim bình luận đầu tiên tăng tương tác"
 }}"""
 
 
@@ -214,26 +227,52 @@ class NewsSummarizer:
 
                 headline = str(data.get("headline") or article.title).strip()
                 caption = str(data.get("caption") or article.title).strip()
+                topic = str(data.get("topic") or "Tin tức & Thời sự").strip()
+                raw_fb_topics = data.get("facebook_topics") or [topic]
+                facebook_topics = [
+                    str(t).strip() for t in raw_fb_topics if str(t).strip()
+                ][:3]
+                if not facebook_topics:
+                    facebook_topics = [topic]
+
+                pinned_comment = str(
+                    data.get("pinned_comment")
+                    or "Bạn có góc nhìn như thế nào về thông tin này? Hãy để lại bình luận cùng thảo luận nhé!"
+                ).strip()
+
+                # Lọc bỏ các hashtag rác chung chung làm loãng tín hiệu chủ đề trên Facebook Reels
+                generic_ban = {"#fyp", "#xuhuong", "#shorts", "#viral", "#reels", "#trending"}
                 raw_tags = data.get("hashtags") or []
-                hashtags = [
-                    tag if str(tag).startswith("#") else f"#{tag}"
-                    for tag in raw_tags
-                    if str(tag).strip()
-                ]
-                # Gộp thêm default hashtags nếu thiếu
+                hashtags: list[str] = []
+                for tag in raw_tags:
+                    cleaned_tag = str(tag).strip()
+                    if not cleaned_tag:
+                        continue
+                    if not cleaned_tag.startswith("#"):
+                        cleaned_tag = f"#{cleaned_tag}"
+                    if cleaned_tag.lower() not in generic_ban and cleaned_tag not in hashtags:
+                        hashtags.append(cleaned_tag)
+
+                # Chỉ bổ sung default hashtags nếu AI trả về ít hơn 3 hashtag
                 for default_tag in self.default_hashtags:
-                    if default_tag not in hashtags:
+                    if len(hashtags) >= 5:
+                        break
+                    if default_tag.lower() not in generic_ban and default_tag not in hashtags:
                         hashtags.append(default_tag)
 
                 script = NewsScript(
                     headline=headline,
                     spoken_script=spoken_script,
                     caption=caption,
-                    hashtags=hashtags[:8],
+                    hashtags=hashtags[:5],
+                    topic=topic,
+                    facebook_topics=facebook_topics,
+                    pinned_comment=pinned_comment,
                 )
                 logger.info(
-                    "Đã tạo kịch bản (%d từ) | Headline: %s",
+                    "Đã tạo kịch bản (%d từ) | Chủ đề: %s | Headline: %s",
                     len(script.spoken_script.split()),
+                    script.topic,
                     script.headline,
                 )
                 return script
