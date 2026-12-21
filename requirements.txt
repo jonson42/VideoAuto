@@ -22,5 +22,8 @@ tzdata>=2024.2
 # === Auto Upload (Playwright optional for TikTok browser automation) ===
 playwright>=1.49.0
 
+# === Desktop GUI (WebView2) ===
+pywebview>=5.0
+
 # === Environment Variables ===
 python-dotenv>=1.0.1

@@ -69,8 +69,10 @@ class VideoUploader:
         caption: str,
         hashtags: list[str],
         force_no_upload: bool = False,
+        platform_videos: dict[str, Path] | None = None,
+        platform_captions: dict[str, tuple[str, list[str]]] | None = None,
     ) -> dict[str, UploadResult]:
-        """Kiểm tra cấu hình và đăng video lên các nền tảng được bật."""
+        """Kiểm tra cấu hình và đăng đúng file video/caption riêng lên TikTok và Facebook."""
         results: dict[str, UploadResult] = {}
 
         if force_no_upload or not self.auto_upload:
@@ -80,18 +82,35 @@ class VideoUploader:
             )
             return results
 
-        if not video_path.is_file():
-            raise FileNotFoundError(f"Không tìm thấy file video để đăng: {video_path}")
-
-        full_caption = self._build_full_caption(caption, hashtags)
-
         if self.platforms.get("tiktok", False):
-            results["tiktok"] = self.upload_to_tiktok(video_path, full_caption)
+            tt_video = (platform_videos or {}).get("tiktok", video_path)
+            tt_cap, tt_tags = (platform_captions or {}).get("tiktok", (caption, hashtags))
+            if not tt_video.is_file():
+                results["tiktok"] = UploadResult(
+                    platform="tiktok",
+                    success=False,
+                    message=f"Không tìm thấy file video TikTok: {tt_video}",
+                )
+            else:
+                results["tiktok"] = self.upload_to_tiktok(
+                    tt_video, self._build_full_caption(tt_cap, tt_tags)
+                )
         else:
             logger.info("Bỏ qua TikTok (platforms.tiktok = false).")
 
         if self.platforms.get("facebook", False):
-            results["facebook"] = self.upload_to_facebook(video_path, full_caption)
+            fb_video = (platform_videos or {}).get("facebook", video_path)
+            fb_cap, fb_tags = (platform_captions or {}).get("facebook", (caption, hashtags))
+            if not fb_video.is_file():
+                results["facebook"] = UploadResult(
+                    platform="facebook",
+                    success=False,
+                    message=f"Không tìm thấy file video Facebook: {fb_video}",
+                )
+            else:
+                results["facebook"] = self.upload_to_facebook(
+                    fb_video, self._build_full_caption(fb_cap, fb_tags)
+                )
         else:
             logger.info("Bỏ qua Facebook (platforms.facebook = false).")
 

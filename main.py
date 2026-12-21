@@ -77,6 +77,50 @@ def load_config(config_path: str | Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _build_platform_caption_and_tags(
+    platform: str,
+    caption: str,
+    base_hashtags: list[str],
+    source: str,
+) -> tuple[str, list[str]]:
+    """Tùy chỉnh caption và hashtag riêng cho TikTok hoặc Facebook."""
+    clean_tags = [t.strip() for t in base_hashtags if t.strip()]
+    if platform == "tiktok":
+        extras = ["#xuhuong", "#fyp", "#tiktoknews", "#tin24h"]
+        merged = list(dict.fromkeys(clean_tags + extras))[:8]
+        final_caption = f"{caption.strip()}\nBạn nghĩ sao? Bình luận ngay nhé!"
+        return final_caption, merged
+
+    if platform == "facebook":
+        # Lọc bớt tag đặc thù TikTok, bổ sung tag chuẩn Facebook Reels/News
+        fb_filtered = [
+            t for t in clean_tags if t.lower() not in ("#fyp", "#tiktoknews", "#shorts")
+        ]
+        extras = ["#tintuc", "#bantin24h", "#facebookreels", "#tinnong"]
+        merged = list(dict.fromkeys(fb_filtered + extras))[:8]
+        final_caption = f"[{source}] {caption.strip()}\nTheo dõi Page để cập nhật tin nóng mỗi ngày."
+        return final_caption, merged
+
+    return caption.strip(), clean_tags[:8]
+
+
+def _build_platform_title(
+    platform: str,
+    headline: str,
+    source: str,
+) -> str:
+    """Tạo tiêu đề (Title) ngắn gọn, chuẩn đăng lên TikTok hoặc Facebook."""
+    clean_hl = " ".join(str(headline or "").split()).strip()
+    if platform == "tiktok":
+        return f"🔥 {clean_hl}" if clean_hl and not clean_hl.startswith("🔥") else clean_hl
+    if platform == "facebook":
+        prefix = f"[{source}] " if source else ""
+        if clean_hl.startswith("["):
+            return clean_hl
+        return f"{prefix}{clean_hl}".strip()
+    return clean_hl
+
+
 def save_video_metadata(
     output_dir: Path,
     slug: str,
@@ -87,12 +131,19 @@ def save_video_metadata(
     hashtags: list[str],
     video_path: Path,
     srt_path: Path,
+    platform: str = "tiktok",
+    resolution: str = "1080x1920",
+    title: str = "",
 ) -> Path:
-    """Lưu file JSON metadata đi kèm video để người dùng dễ copy caption/hashtag nếu tự đăng."""
-    meta_path = output_dir / f"{slug}_meta.json"
+    """Lưu file JSON metadata đi kèm từng video nền tảng để dễ copy title/caption/hashtag."""
+    meta_path = output_dir / f"{video_path.stem}_meta.json"
+    final_title = title.strip() or _build_platform_title(platform, headline, source)
     meta = {
+        "platform": platform,
+        "resolution": resolution,
         "source": source,
         "article_url": article_url,
+        "title": final_title,
         "headline": headline,
         "caption": caption,
         "hashtags": hashtags,
@@ -112,15 +163,27 @@ def process_articles(
     history_db: HistoryDB,
     force_no_upload: bool = False,
     script_style: str | None = None,
+    target_platforms: list[str] | None = None,
     progress_callback: Callable[[int, str], None] | None = None,
 ) -> list[Path]:
     """Chạy Bước 2 -> Bước 5 cho danh sách bài báo đã thu thập và trả về danh sách file video."""
     logger = logging.getLogger("pipeline")
     general_cfg = config.get("general", {})
+    video_cfg = config.get("video", {})
 
     output_dir = Path(general_cfg.get("output_dir", "output"))
     temp_dir = Path(general_cfg.get("temp_dir", "temp"))
     cleanup_temp = bool(general_cfg.get("cleanup_temp", True))
+
+    raw_platforms = target_platforms or video_cfg.get(
+        "export_platforms", ["tiktok", "facebook"]
+    )
+    platforms = [
+        str(p).lower().strip()
+        for p in raw_platforms
+        if str(p).lower().strip() in ("tiktok", "facebook")
+    ]
+    platforms = list(dict.fromkeys(platforms)) or ["tiktok", "facebook"]
 
     summarizer = NewsSummarizer(config)
     builder = TTSAndVideoBuilder(config)
@@ -140,9 +203,10 @@ def process_articles(
         base_pct = int(((idx - 1) / max(total, 1)) * 100)
         span = int(100 / max(total, 1))
         logger.info(
-            "--- Đang xử lý bài %d/%d: [%s] %s ---",
+            "--- Đang xử lý bài %d/%d (%s): [%s] %s ---",
             idx,
             total,
+            " + ".join(p.upper() for p in platforms),
             article.source,
             article.title,
         )
@@ -152,43 +216,74 @@ def process_articles(
             notify(base_pct + int(span * 0.2), f"[{idx}/{total}] AI đang viết kịch bản viral...")
             script = summarizer.generate_script(article, style=script_style)
 
-            # Bước 3 & 4: Edge-TTS tạo audio/SRT + MoviePy dựng video 9:16
-            notify(base_pct + int(span * 0.45), f"[{idx}/{total}] Đang tạo giọng đọc & dựng video 9:16...")
-            render_res = builder.build_video(
+            # Bước 3 & 4: Edge-TTS tạo audio/SRT + dựng video riêng cho từng nền tảng
+            label_plats = " & ".join(p.capitalize() for p in platforms)
+            notify(
+                base_pct + int(span * 0.45),
+                f"[{idx}/{total}] Đang tạo giọng đọc & dựng video ({label_plats})...",
+            )
+            variant_results = builder.build_video_variants(
                 slug=article.slug,
                 headline=script.headline,
                 source=article.source,
                 spoken_script=script.spoken_script,
                 image_paths=article.image_paths,
+                platforms=platforms,
             )
 
-            meta_path = save_video_metadata(
-                output_dir=output_dir,
-                slug=article.slug,
-                article_url=article.url,
-                source=article.source,
-                headline=script.headline,
-                caption=script.caption,
-                hashtags=script.hashtags,
-                video_path=render_res.video_path,
-                srt_path=render_res.srt_path,
-            )
-            logger.info("Đã lưu metadata caption/hashtag -> %s", meta_path.name)
+            platform_videos: dict[str, Path] = {}
+            platform_captions: dict[str, tuple[str, list[str]]] = {}
+            for plat, render_res in variant_results.items():
+                plat_cap, plat_tags = _build_platform_caption_and_tags(
+                    platform=plat,
+                    caption=script.caption,
+                    base_hashtags=script.hashtags,
+                    source=article.source,
+                )
+                plat_title = _build_platform_title(
+                    platform=plat,
+                    headline=script.headline,
+                    source=article.source,
+                )
+                meta_path = save_video_metadata(
+                    output_dir=output_dir,
+                    slug=article.slug,
+                    article_url=article.url,
+                    source=article.source,
+                    headline=script.headline,
+                    caption=plat_cap,
+                    hashtags=plat_tags,
+                    video_path=render_res.video_path,
+                    srt_path=render_res.srt_path,
+                    platform=plat,
+                    resolution=render_res.resolution,
+                    title=plat_title,
+                )
+                platform_videos[plat] = render_res.video_path
+                platform_captions[plat] = (plat_cap, plat_tags)
+                created_videos.append(render_res.video_path)
+                logger.info(
+                    "Đã lưu metadata [%s] -> %s", plat.upper(), meta_path.name
+                )
 
-            # Bước 5: Tự động đăng bài (nếu bật auto_upload)
-            notify(base_pct + int(span * 0.85), f"[{idx}/{total}] Kiểm tra đăng bài tự động...")
+            primary_video = next(iter(platform_videos.values()))
+
+            # Bước 5: Tự động đăng đúng video lên từng nền tảng (nếu bật auto_upload)
+            notify(base_pct + int(span * 0.88), f"[{idx}/{total}] Kiểm tra đăng bài tự động...")
             upload_results = uploader.upload_all(
-                video_path=render_res.video_path,
+                video_path=primary_video,
                 caption=script.caption,
                 hashtags=script.hashtags,
                 force_no_upload=force_no_upload,
+                platform_videos=platform_videos,
+                platform_captions=platform_captions,
             )
-            for platform, res in upload_results.items():
+            for platform_name, res in upload_results.items():
                 level = logging.INFO if res.success else logging.ERROR
                 logger.log(
                     level,
                     "Kết quả đăng [%s]: success=%s | %s",
-                    platform,
+                    platform_name,
                     res.success,
                     res.message,
                 )
@@ -196,11 +291,17 @@ def process_articles(
             history_db.mark_processed(
                 article=article,
                 status="done",
-                video_path=render_res.video_path,
+                video_path=primary_video,
             )
-            created_videos.append(render_res.video_path)
-            logger.info("Hoàn tất bài báo: %s", render_res.video_path)
-            notify(base_pct + span, f"[{idx}/{total}] Hoàn tất: {render_res.video_path.name}")
+            logger.info(
+                "Hoàn tất bài báo (%d video): %s",
+                len(platform_videos),
+                ", ".join(p.name for p in platform_videos.values()),
+            )
+            notify(
+                base_pct + span,
+                f"[{idx}/{total}] Hoàn tất {len(platform_videos)} video ({label_plats})",
+            )
 
         except Exception as exc:
             logger.exception("Lỗi khi xử lý bài '%s': %s", article.title, exc)
@@ -221,6 +322,7 @@ def run_pipeline(
     force_no_upload: bool = False,
     limit: int | None = None,
     script_style: str | None = None,
+    target_platforms: list[str] | None = None,
     progress_callback: Callable[[int, str], None] | None = None,
 ) -> list[Path]:
     """Thực thi một lượt tự động quét RSS từ Bước 1 đến Bước 5."""
@@ -252,6 +354,7 @@ def run_pipeline(
         history_db=history_db,
         force_no_upload=force_no_upload,
         script_style=script_style,
+        target_platforms=target_platforms,
         progress_callback=progress_callback,
     )
     logger.info("KẾT THÚC PHIÊN LÀM VIỆC. Đã tạo %d video.", len(created))
@@ -264,6 +367,7 @@ def run_url_pipeline(
     force_no_upload: bool = False,
     ignore_history: bool = True,
     script_style: str | None = "viral",
+    target_platforms: list[str] | None = None,
     progress_callback: Callable[[int, str], None] | None = None,
 ) -> list[Path]:
     """Tạo video hot trực tiếp từ 1 hoặc nhiều link bài báo do người dùng cung cấp."""
@@ -306,6 +410,7 @@ def run_url_pipeline(
         history_db=history_db,
         force_no_upload=force_no_upload,
         script_style=script_style,
+        target_platforms=target_platforms,
         progress_callback=progress_callback,
     )
     logger.info("HOÀN TẤT TẠO VIDEO TỪ LINK. Tổng số video: %d", len(created))
@@ -383,6 +488,13 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Phong cách kịch bản: viral (giật tít hot), news (thời sự), story (kể chuyện).",
     )
+    parser.add_argument(
+        "--platforms",
+        nargs="+",
+        choices=["tiktok", "facebook"],
+        default=None,
+        help="Nền tảng cần xuất video riêng (mặc định: cả tiktok và facebook).",
+    )
     return parser.parse_args()
 
 
@@ -398,12 +510,14 @@ def main() -> None:
             urls=args.url,
             force_no_upload=args.no_upload,
             script_style=args.style or "viral",
+            target_platforms=args.platforms,
         )
     elif args.now:
         run_pipeline(
             config,
             force_no_upload=args.no_upload,
             script_style=args.style,
+            target_platforms=args.platforms,
         )
     else:
         start_scheduler(config, force_no_upload=args.no_upload)

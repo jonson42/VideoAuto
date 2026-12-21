@@ -1,0 +1,2370 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto News Video Studio 9:16 - TikTok / Reels</title>
+  <style>
+    :root {
+      --bg-deep: #050817;
+      --bg-panel: rgba(11, 18, 44, 0.78);
+      --bg-panel-solid: #0b122c;
+      --bg-input: rgba(5, 10, 28, 0.88);
+      --border-cyan: rgba(56, 189, 248, 0.42);
+      --border-blue: rgba(96, 165, 250, 0.48);
+      --border-purple: rgba(168, 85, 247, 0.45);
+      --border-subtle: rgba(148, 163, 184, 0.18);
+      --text-main: #f8fafc;
+      --text-muted: #9fb2d9;
+      --text-dim: #7388b3;
+      --accent-blue: #3b82f6;
+      --accent-cyan: #22d3ee;
+      --accent-purple: #a855f7;
+      --accent-pink: #ec4899;
+      --accent-green: #10b981;
+      --accent-gold: #fbbf24;
+      --accent-red: #f43f5e;
+      --shadow-glow-blue: 0 0 18px rgba(59, 130, 246, 0.35), inset 0 1px 0 rgba(147, 197, 253, 0.18);
+      --shadow-glow-cyan: 0 0 20px rgba(34, 211, 238, 0.32);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: var(--text-main);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+    }
+
+    input, textarea, select, pre, .selectable {
+      user-select: text;
+    }
+
+    /* Ambient cosmic backdrop */
+    .app-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background:
+        radial-gradient(ellipse 80% 55% at 62% -10%, rgba(56, 189, 248, 0.25), transparent 65%),
+        radial-gradient(ellipse 60% 50% at 15% 15%, rgba(124, 58, 237, 0.24), transparent 60%),
+        radial-gradient(ellipse 50% 45% at 95% 88%, rgba(168, 85, 247, 0.2), transparent 65%),
+        radial-gradient(ellipse 45% 40% at 5% 95%, rgba(37, 99, 235, 0.22), transparent 60%),
+        linear-gradient(145deg, #040714 0%, #070d24 45%, #0c1030 100%);
+      overflow: hidden;
+    }
+
+    .app-bg-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 62% 40%;
+      transform: translateY(-13%) scale(1.18);
+      opacity: 0.78;
+      filter: saturate(1.22) contrast(1.08);
+      pointer-events: none;
+    }
+
+    .app-bg-vignette {
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, rgba(4, 7, 20, 0.80) 0%, rgba(4, 7, 20, 0.28) 28%, rgba(5, 8, 23, 0.14) 70%, rgba(6, 9, 26, 0.45) 100%),
+        linear-gradient(180deg, rgba(4, 7, 20, 0.08) 0%, rgba(5, 8, 23, 0.42) 42%, rgba(5, 8, 23, 0.82) 100%);
+      pointer-events: none;
+    }
+
+    /* Main App Shell */
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: 186px 1fr;
+      grid-template-rows: 1fr 34px;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      grid-row: 1 / 2;
+      grid-column: 1 / 2;
+      display: flex;
+      flex-direction: column;
+      padding: 16px 12px 12px;
+      background: linear-gradient(180deg, rgba(8, 13, 34, 0.86) 0%, rgba(9, 14, 38, 0.78) 65%, rgba(15, 14, 48, 0.86) 100%);
+      border-right: 1px solid rgba(56, 189, 248, 0.26);
+      backdrop-filter: blur(14px);
+      box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .logo-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 0 18px;
+    }
+
+    .logo-svg {
+      width: 68px;
+      height: 68px;
+      filter: drop-shadow(0 0 16px rgba(56, 189, 248, 0.55)) drop-shadow(0 0 24px rgba(168, 85, 247, 0.45));
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      width: 100%;
+      padding: 10px 13px;
+      border: 1px solid transparent;
+      border-radius: 11px;
+      background: transparent;
+      color: #c7d6f5;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      text-align: left;
+    }
+
+    .nav-item svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+      opacity: 0.9;
+    }
+
+    .nav-item:hover {
+      background: rgba(59, 130, 246, 0.14);
+      border-color: rgba(96, 165, 250, 0.28);
+      color: #fff;
+    }
+
+    .nav-item.active {
+      background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 45%, #06b6d4 100%);
+      border-color: rgba(125, 211, 252, 0.72);
+      color: #fff;
+      font-weight: 700;
+      box-shadow: 0 0 18px rgba(37, 99, 235, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    }
+
+    /* Sidebar bottom gold card */
+    .sidebar-card {
+      margin-top: 10px;
+      padding: 13px 10px 12px;
+      border-radius: 13px;
+      background: linear-gradient(160deg, rgba(28, 22, 48, 0.85) 0%, rgba(14, 18, 42, 0.92) 100%);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      box-shadow: 0 0 20px rgba(245, 158, 11, 0.18), inset 0 1px 0 rgba(253, 224, 71, 0.25);
+      text-align: center;
+    }
+
+    .sidebar-card .crown {
+      width: 30px;
+      height: 30px;
+      margin: 0 auto 5px;
+      filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.75));
+    }
+
+    .sidebar-card-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #fde68a;
+      margin-bottom: 3px;
+    }
+
+    .sidebar-card-sub {
+      font-size: 11px;
+      color: #cbd5e1;
+      line-height: 1.35;
+      margin-bottom: 10px;
+    }
+
+    .gold-btn {
+      width: 100%;
+      padding: 7px 10px;
+      border: none;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 55%, #fde047 100%);
+      color: #1e1b4b;
+      font-size: 11.5px;
+      font-weight: 800;
+      white-space: nowrap;
+      cursor: pointer;
+      box-shadow: 0 0 14px rgba(251, 191, 36, 0.48);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+
+    .gold-btn:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+    }
+
+    /* Main Right Column */
+    .main-area {
+      grid-row: 1 / 2;
+      grid-column: 2 / 3;
+      display: flex;
+      flex-direction: column;
+      padding: 14px 18px 10px;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Header Banner */
+    .top-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 2px 4px 10px;
+      position: relative;
+    }
+
+    .brand-title {
+      font-size: 27px;
+      font-weight: 800;
+      letter-spacing: -0.3px;
+      line-height: 1.12;
+      text-shadow: 0 2px 18px rgba(34, 211, 238, 0.28);
+    }
+
+    .brand-title .hl-blue {
+      background: linear-gradient(90deg, #e0f2fe 0%, #38bdf8 55%, #818cf8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-title .hl-916 {
+      background: linear-gradient(90deg, #38bdf8 0%, #a855f7 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-subtitle {
+      margin-top: 4px;
+      font-size: 12.5px;
+      color: #c7d6f5;
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+    }
+
+    .header-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .header-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill-gold {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, rgba(66, 46, 16, 0.85), rgba(30, 24, 52, 0.88));
+      border: 1px solid rgba(251, 191, 36, 0.65);
+      color: #fde68a;
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: 0 0 14px rgba(251, 191, 36, 0.24);
+      backdrop-filter: blur(8px);
+    }
+
+    .pill-glass {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: rgba(15, 29, 68, 0.78);
+      border: 1px solid rgba(96, 165, 250, 0.55);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      transition: all 0.16s ease;
+    }
+
+    .pill-glass:hover {
+      background: rgba(37, 99, 235, 0.35);
+      border-color: #7dd3fc;
+      color: #fff;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.32);
+    }
+
+    .pill-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: rgba(15, 29, 68, 0.78);
+      border: 1px solid rgba(96, 165, 250, 0.5);
+      color: #e2e8f0;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .pill-icon-btn:hover {
+      background: rgba(37, 99, 235, 0.35);
+      border-color: #7dd3fc;
+      color: #fff;
+    }
+
+    .tagline-script {
+      font-family: "Segoe Script", "Brush Script MT", "Segoe UI", cursive;
+      font-size: 13.5px;
+      color: #93c5fd;
+      text-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+      padding-right: 4px;
+      transform: rotate(-4deg);
+    }
+
+    /* Pill Tabs Row */
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 4px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .tab-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 18px;
+      border-radius: 999px;
+      background: rgba(11, 20, 48, 0.78);
+      border: 1px solid rgba(96, 165, 250, 0.32);
+      color: #cbd5e1;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(10px);
+      transition: all 0.18s ease;
+    }
+
+    .tab-pill svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .tab-pill:hover {
+      border-color: rgba(125, 211, 252, 0.62);
+      color: #fff;
+    }
+
+    .tab-pill.active {
+      background: linear-gradient(90deg, rgba(29, 78, 216, 0.88) 0%, rgba(14, 116, 144, 0.82) 100%);
+      border-color: rgba(125, 211, 252, 0.9);
+      color: #fff;
+      font-weight: 700;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    }
+
+    .sched-status-chip {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.32);
+      color: #cbd5e1;
+      backdrop-filter: blur(8px);
+    }
+
+    .sched-status-chip.on {
+      background: rgba(6, 78, 59, 0.78);
+      border-color: rgba(52, 211, 153, 0.75);
+      color: #a7f3d0;
+      box-shadow: 0 0 14px rgba(16, 185, 129, 0.35);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #64748b;
+      display: inline-block;
+    }
+
+    .dot.green {
+      background: #34d399;
+      box-shadow: 0 0 8px #34d399;
+    }
+
+    .dot.amber {
+      background: #fbbf24;
+      box-shadow: 0 0 8px #fbbf24;
+      animation: pulse 1.1s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    /* Views */
+    .view-panel {
+      display: none;
+      flex-direction: column;
+      gap: 11px;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .view-panel.active {
+      display: flex;
+    }
+
+    .view-scroll {
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    /* Glass Card */
+    .glass-card {
+      position: relative;
+      background: linear-gradient(155deg, rgba(11, 20, 48, 0.84) 0%, rgba(10, 16, 40, 0.82) 100%);
+      border: 1px solid var(--border-blue);
+      border-radius: var(--radius-lg);
+      padding: 13px 15px;
+      backdrop-filter: blur(14px);
+      box-shadow: var(--shadow-glow-blue), 0 8px 28px rgba(0, 0, 0, 0.38);
+    }
+
+    .glass-card.purple-edge {
+      border-color: rgba(139, 92, 246, 0.56);
+      box-shadow: 0 0 20px rgba(124, 58, 237, 0.24), inset 0 1px 0 rgba(196, 181, 253, 0.2), 0 8px 28px rgba(0, 0, 0, 0.38);
+    }
+
+    /* Top 2-column grid on Main tab */
+    .top-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.56fr) minmax(300px, 1fr);
+      gap: 13px;
+      padding-top: 10px;
+      flex-shrink: 0;
+    }
+
+    .rss-card-inner {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+
+    .rss-actions-bottom {
+      margin-top: auto;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 3px;
+    }
+
+    .card-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .card-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-bottom: 9px;
+      line-height: 1.38;
+    }
+
+    .mini-btns {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(30, 48, 92, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #e2e8f0;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn-ghost:hover {
+      background: rgba(59, 130, 246, 0.3);
+      border-color: #7dd3fc;
+      color: #fff;
+    }
+
+    /* Inputs */
+    .cyber-textarea {
+      width: 100%;
+      height: 76px;
+      resize: none;
+      padding: 9px 12px 9px 34px;
+      border-radius: 10px;
+      background: var(--bg-input);
+      border: 1px solid rgba(96, 165, 250, 0.38);
+      color: #f8fafc;
+      font-family: "Consolas", "Segoe UI", monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      outline: none;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .cyber-textarea:focus, .cyber-input:focus, .cyber-select:focus {
+      border-color: #38bdf8;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+    }
+
+    .textarea-wrap {
+      position: relative;
+      margin-bottom: 9px;
+    }
+
+    .textarea-icon {
+      position: absolute;
+      left: 11px;
+      top: 10px;
+      width: 15px;
+      height: 15px;
+      color: #60a5fa;
+      pointer-events: none;
+      opacity: 0.85;
+    }
+
+    .opts-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: #e2e8f0;
+    }
+
+    .opts-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: #cbd5e1;
+      font-weight: 500;
+    }
+
+    .cyber-select, .cyber-input {
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--bg-input);
+      border: 1px solid rgba(96, 165, 250, 0.38);
+      color: #f8fafc;
+      font-family: "Segoe UI", sans-serif;
+      font-size: 12px;
+      outline: none;
+    }
+
+    .cyber-select option {
+      background: #0b122c;
+      color: #f8fafc;
+    }
+
+    .cyber-num {
+      width: 58px;
+      text-align: center;
+      font-weight: 700;
+    }
+
+    /* Custom Checkbox */
+    .cyber-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      color: #e2e8f0;
+      font-size: 12px;
+    }
+
+    .cyber-check input {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 5px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1.5px solid rgba(139, 92, 246, 0.72);
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+      transition: all 0.14s ease;
+    }
+
+    .cyber-check input:checked {
+      background: linear-gradient(135deg, #7c3aed, #a855f7);
+      border-color: #d8b4fe;
+      box-shadow: 0 0 10px rgba(168, 85, 247, 0.55);
+    }
+
+    .cyber-check input:checked::after {
+      content: "";
+      position: absolute;
+      left: 4.5px;
+      top: 1.5px;
+      width: 4px;
+      height: 8px;
+      border: solid #fff;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+
+    /* HOT badge */
+    .hot-badge {
+      position: absolute;
+      top: -9px;
+      right: 12px;
+      padding: 3px 11px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #f97316 0%, #ef4444 100%);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 0.6px;
+      box-shadow: 0 0 14px rgba(249, 115, 22, 0.72);
+      border: 1px solid rgba(254, 215, 170, 0.7);
+    }
+
+    /* Big Gradient Action Buttons */
+    .btn-hot-gradient {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      padding: 11px 16px;
+      border: 1px solid rgba(244, 114, 182, 0.55);
+      border-radius: 11px;
+      background: linear-gradient(90deg, #7c3aed 0%, #a855f7 35%, #ec4899 78%, #fb7185 100%);
+      color: #fff;
+      font-size: 13.5px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      cursor: pointer;
+      box-shadow: 0 0 22px rgba(236, 72, 153, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .btn-hot-gradient:hover:not(:disabled) {
+      transform: translateY(-1px);
+      filter: brightness(1.08);
+      box-shadow: 0 0 28px rgba(236, 72, 153, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    }
+
+    .btn-blue-gradient {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 10px 14px;
+      border: 1px solid rgba(125, 211, 252, 0.6);
+      border-radius: 10px;
+      background: linear-gradient(90deg, #2563eb 0%, #3b82f6 52%, #06b6d4 100%);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: 0.25px;
+      cursor: pointer;
+      box-shadow: 0 0 18px rgba(59, 130, 246, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+      transition: transform 0.14s ease, filter 0.14s ease;
+      margin-bottom: 9px;
+    }
+
+    .btn-blue-gradient:hover:not(:disabled) {
+      transform: translateY(-1px);
+      filter: brightness(1.08);
+    }
+
+    .btn-sched-gradient {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 8px 12px 8px 14px;
+      border: 1px solid rgba(110, 231, 183, 0.65);
+      border-radius: 10px;
+      background: linear-gradient(90deg, #059669 0%, #10b981 55%, #06b6d4 100%);
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 800;
+      white-space: nowrap;
+      cursor: pointer;
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      transition: all 0.18s ease;
+    }
+
+    .btn-sched-gradient.active {
+      background: linear-gradient(90deg, #dc2626 0%, #ef4444 60%, #f43f5e 100%);
+      border-color: rgba(254, 202, 202, 0.68);
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    }
+
+    .btn-sched-gradient:hover {
+      filter: brightness(1.08);
+    }
+
+    .btn-hot-gradient:disabled, .btn-blue-gradient:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      filter: grayscale(0.2);
+    }
+
+    .sched-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    /* Toggle Switch inside Schedule button */
+    .toggle-pill {
+      position: relative;
+      width: 38px;
+      height: 20px;
+      border-radius: 999px;
+      background: rgba(6, 78, 59, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      flex-shrink: 0;
+      transition: background 0.2s ease;
+    }
+
+    .btn-sched-gradient.active .toggle-pill {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    .toggle-knob {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+      transition: transform 0.2s ease;
+    }
+
+    .btn-sched-gradient.active .toggle-knob {
+      transform: translateX(18px);
+    }
+
+    /* Progress Banner Card */
+    .progress-card {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 9px 14px;
+      flex-shrink: 0;
+      border-color: rgba(52, 211, 153, 0.42);
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.16), inset 0 1px 0 rgba(110, 231, 183, 0.18), 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .ring-wrap {
+      position: relative;
+      width: 58px;
+      height: 58px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ring-svg {
+      width: 58px;
+      height: 58px;
+      transform: rotate(-90deg);
+    }
+
+    .ring-bg {
+      fill: none;
+      stroke: rgba(30, 58, 108, 0.72);
+      stroke-width: 5.5;
+    }
+
+    .ring-fg {
+      fill: none;
+      stroke: url(#ringGrad);
+      stroke-width: 5.5;
+      stroke-linecap: round;
+      stroke-dasharray: 157;
+      stroke-dashoffset: 157;
+      transition: stroke-dashoffset 0.35s ease;
+      filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.8));
+    }
+
+    .ring-text {
+      position: absolute;
+      font-size: 13px;
+      font-weight: 800;
+      color: #6ee7b7;
+    }
+
+    .progress-mid {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .progress-status-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #f1f5f9;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #0ea5e9 0%, #10b981 55%, #6ee7b7 100%);
+      box-shadow: 0 0 12px rgba(52, 211, 153, 0.72);
+      transition: width 0.32s ease;
+    }
+
+    .progress-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 13px;
+      border-radius: 12px;
+      background: rgba(14, 26, 58, 0.85);
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      flex-shrink: 0;
+      min-width: 142px;
+    }
+
+    .progress-badge-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: #fde68a;
+      line-height: 1.15;
+    }
+
+    .progress-badge-sub {
+      font-size: 10.5px;
+      color: #9fb2d9;
+    }
+
+    /* Log Console Card */
+    .log-card {
+      flex: 1;
+      min-height: 130px;
+      display: flex;
+      flex-direction: column;
+      padding: 11px 14px 12px;
+    }
+
+    .log-console {
+      flex: 1;
+      min-height: 80px;
+      margin-top: 8px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: rgba(4, 8, 22, 0.92);
+      border: 1px solid rgba(56, 189, 248, 0.26);
+      font-family: "Consolas", "Cascadia Code", monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+      overflow-y: auto;
+      user-select: text;
+    }
+
+    .log-line {
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-line.INFO { color: #cbd5e1; }
+    .log-line.SUCCESS { color: #34d399; font-weight: 600; }
+    .log-line.WARNING { color: #fbbf24; }
+    .log-line.ERROR { color: #f87171; }
+
+    /* Output / History Tables */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 9px;
+      border: 1px solid rgba(125, 211, 252, 0.45);
+      background: linear-gradient(90deg, #2563eb, #0ea5e9);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(59, 130, 246, 0.32);
+      transition: all 0.15s ease;
+    }
+
+    .btn-action.green {
+      background: linear-gradient(90deg, #059669, #10b981);
+      border-color: rgba(110, 231, 183, 0.55);
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.3);
+    }
+
+    .btn-action.slate {
+      background: rgba(30, 48, 92, 0.78);
+      border-color: rgba(148, 163, 184, 0.35);
+      box-shadow: none;
+    }
+
+    .btn-action:hover {
+      filter: brightness(1.1);
+      transform: translateY(-1px);
+    }
+
+    .table-wrap {
+      flex: 1;
+      min-height: 150px;
+      overflow-y: auto;
+      border-radius: 10px;
+      background: rgba(5, 10, 26, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    table.cyber-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .cyber-table th {
+      position: sticky;
+      top: 0;
+      background: #0f1d44;
+      color: #bae6fd;
+      text-align: left;
+      padding: 9px 11px;
+      font-weight: 700;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.32);
+      z-index: 1;
+    }
+
+    .cyber-table td {
+      padding: 8px 11px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      color: #e2e8f0;
+      vertical-align: middle;
+    }
+
+    .cyber-table tbody tr {
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+
+    .cyber-table tbody tr:hover {
+      background: rgba(59, 130, 246, 0.16);
+    }
+
+    .cyber-table tbody tr.selected {
+      background: linear-gradient(90deg, rgba(37, 99, 235, 0.42), rgba(6, 182, 212, 0.28));
+      box-shadow: inset 3px 0 0 #38bdf8;
+    }
+
+    .empty-state {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 12.5px;
+    }
+
+    /* Settings Grid */
+    .settings-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 13px;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 132px 1fr;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .form-row label {
+      font-size: 12px;
+      color: #cbd5e1;
+      font-weight: 500;
+    }
+
+    .rss-editor {
+      width: 100%;
+      height: 150px;
+      resize: vertical;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--bg-input);
+      border: 1px solid rgba(96, 165, 250, 0.35);
+      color: #f8fafc;
+      font-family: "Consolas", monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      outline: none;
+    }
+
+    /* Stats Pills Row */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .stat-card {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: linear-gradient(145deg, rgba(14, 24, 58, 0.85), rgba(10, 16, 40, 0.85));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+
+    .stat-val {
+      font-size: 20px;
+      font-weight: 800;
+      color: #38bdf8;
+    }
+
+    /* Status Badge & Platform Badges */
+    .tag-done {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.2);
+      border: 1px solid rgba(52, 211, 153, 0.5);
+      color: #6ee7b7;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .tag-tiktok {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(236, 42, 92, 0.22);
+      border: 1px solid rgba(251, 113, 133, 0.65);
+      color: #fecdd3;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .tag-facebook {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(24, 119, 242, 0.24);
+      border: 1px solid rgba(96, 165, 250, 0.72);
+      color: #bfdbfe;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .tag-common {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(100, 116, 139, 0.25);
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      color: #cbd5e1;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .filter-pill {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(96, 165, 250, 0.35);
+      background: rgba(15, 23, 42, 0.75);
+      color: #cbd5e1;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .filter-pill.active {
+      background: linear-gradient(90deg, #2563eb, #0ea5e9);
+      border-color: #7dd3fc;
+      color: #fff;
+    }
+
+    .platform-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 9px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: rgba(6, 12, 32, 0.72);
+      border: 1px solid rgba(96, 165, 250, 0.24);
+      font-size: 11.5px;
+    }
+
+    /* Bottom Status Bar */
+    .status-bar {
+      grid-row: 2 / 3;
+      grid-column: 1 / 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: rgba(6, 10, 28, 0.92);
+      border-top: 1px solid rgba(56, 189, 248, 0.28);
+      font-size: 11.5px;
+      color: #9fb2d9;
+      backdrop-filter: blur(10px);
+    }
+
+    .sb-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .sb-sep {
+      color: rgba(148, 163, 184, 0.35);
+    }
+
+    .sb-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .sb-btn {
+      background: none;
+      border: none;
+      color: #9fb2d9;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+    }
+
+    .sb-btn:hover {
+      color: #fff;
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(6, 10, 28, 0.5);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: linear-gradient(180deg, rgba(59, 130, 246, 0.65), rgba(168, 85, 247, 0.65));
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: linear-gradient(180deg, #38bdf8, #c084fc);
+    }
+
+    /* Toast Notifications */
+    .toast-container {
+      position: fixed;
+      top: 16px;
+      right: 18px;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast {
+      pointer-events: auto;
+      min-width: 240px;
+      max-width: 380px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(10, 18, 44, 0.96);
+      border: 1px solid rgba(56, 189, 248, 0.6);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(56, 189, 248, 0.25);
+      color: #f8fafc;
+      font-size: 12.5px;
+      font-weight: 500;
+      animation: slideIn 0.2s ease;
+    }
+
+    .toast.success { border-color: rgba(52, 211, 153, 0.8); }
+    .toast.warning { border-color: rgba(251, 191, 36, 0.8); }
+    .toast.error { border-color: rgba(244, 63, 94, 0.85); }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(18px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+  </style>
+</head>
+<body>
+  <!-- Ambient Background -->
+  <div class="app-bg">
+    <img id="bgImage" class="app-bg-img" src="bg_cyber.jpg" alt="" onerror="this.style.display='none'" />
+    <div class="app-bg-vignette"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="logo-wrap">
+        <svg class="logo-svg" viewBox="0 0 80 80" fill="none">
+          <defs>
+            <linearGradient id="logoGrad" x1="12" y1="8" x2="68" y2="72" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#22d3ee" />
+              <stop offset="45%" stop-color="#3b82f6" />
+              <stop offset="78%" stop-color="#a855f7" />
+              <stop offset="100%" stop-color="#ec4899" />
+            </linearGradient>
+          </defs>
+          <path d="M18 14C18 9.2 23.2 6.2 27.3 8.6L66.8 31.8C70.9 34.2 70.9 40.2 66.8 42.6L27.3 65.8C23.2 68.2 18 65.2 18 60.4V14Z" stroke="url(#logoGrad)" stroke-width="6.5" fill="rgba(59,130,246,0.12)" stroke-linejoin="round" />
+          <path d="M31 24L53 37.2L31 50.4V24Z" fill="url(#logoGrad)" opacity="0.92" />
+        </svg>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="home" onclick="switchView('home')">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3l9-8z"/></svg>
+          <span>Trang Chủ</span>
+        </button>
+        <button class="nav-item" data-view="history" onclick="switchView('history')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+          <span>Dự Án</span>
+        </button>
+        <button class="nav-item" data-view="output" onclick="switchView('output')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3V9z" fill="currentColor"/></svg>
+          <span>Thư Viện Video</span>
+        </button>
+        <button class="nav-item" data-view="settings" onclick="switchView('settings')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+          <span>Cài Đặt</span>
+        </button>
+        <button class="nav-item" data-view="help" onclick="switchView('help')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0118 0v6"/><path d="M21 19a2 2 0 01-2 2h-1a2 2 0 01-2-2v-3a2 2 0 012-2h3v5zM3 19a2 2 0 002 2h1a2 2 0 002-2v-3a2 2 0 00-2-2H3v5z"/></svg>
+          <span>Hỗ Trợ</span>
+        </button>
+        <button class="nav-item" data-view="about" onclick="switchView('about')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <span>Về Phần Mềm</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-card">
+        <svg class="crown" viewBox="0 0 36 30" fill="none">
+          <path d="M3 24L6 8L13 15L18 4L23 15L30 8L33 24H3Z" fill="url(#crownGrad)" stroke="#fef08a" stroke-width="1.5" stroke-linejoin="round"/>
+          <rect x="5" y="25" width="26" height="3" rx="1.5" fill="#fbbf24"/>
+          <defs>
+            <linearGradient id="crownGrad" x1="3" y1="4" x2="33" y2="24" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#fde047"/>
+              <stop offset="1" stop-color="#f59e0b"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <div class="sidebar-card-title">Studio Pro 2026</div>
+        <div class="sidebar-card-sub" id="sidebarStatsText">Đã xuất 0 video 9:16<br/>Tự động AI &amp; Edge-TTS</div>
+        <button class="gold-btn" onclick="openOutputDir()">Mở Output →</button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-area">
+      <!-- Top Header -->
+      <header class="top-header">
+        <div>
+          <h1 class="brand-title">Auto News <span class="hl-blue">Video Studio</span> <span class="hl-916">9:16</span></h1>
+          <p class="brand-subtitle">Tự động quét tin nóng RSS hoặc dán Link bài báo → Tạo video viral TikTok / Reels</p>
+        </div>
+        <div class="header-right">
+          <div class="header-pills">
+            <div class="pill-gold">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="#fbbf24"><path d="M2 19L4 7l5 5 3-7 3 7 5-5 2 12H2z"/></svg>
+              <span>Phiên bản Pro 2026</span>
+            </div>
+            <button class="pill-glass" onclick="switchView('history')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              <span>Lịch sử &amp; Thống kê</span>
+            </button>
+            <button class="pill-icon-btn" title="Cài đặt" onclick="switchView('settings')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.09a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.09a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+            </button>
+          </div>
+          <div class="tagline-script">Create Viral Content in 2026 ✨</div>
+        </div>
+      </header>
+
+      <!-- Rounded Pill Tab Bar -->
+      <div class="tab-bar">
+        <button class="tab-pill active" data-tab="home" onclick="switchView('home')">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          <span>Tạo Video (Link / Tự Quét)</span>
+        </button>
+        <button class="tab-pill" data-tab="output" onclick="switchView('output')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14"/></svg>
+          <span>Video Đã Tạo (Output)</span>
+        </button>
+        <button class="tab-pill" data-tab="settings" onclick="switchView('settings')">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" fill="#fbbf24"/></svg>
+          <span>Cài Đặt Nhanh</span>
+        </button>
+        <div class="sched-status-chip" id="schedChip">
+          <span class="dot" id="schedDot"></span>
+          <span id="schedChipText">LỊCH TỰ ĐỘNG: ĐANG TẮT</span>
+        </div>
+      </div>
+
+      <!-- ==================== VIEW: HOME ==================== -->
+      <section class="view-panel active" id="view-home">
+        <div class="top-grid">
+          <!-- Card Left: URL -->
+          <div class="glass-card purple-edge">
+            <div class="card-header">
+              <div class="card-title">
+                <span style="color:#fbbf24">⚡</span>
+                <span>1. Tạo Video Hot Từ Link Bài Báo</span>
+              </div>
+              <div class="mini-btns">
+                <button class="btn-ghost" onclick="pasteClipboard()">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                  Dán Link
+                </button>
+                <button class="btn-ghost" onclick="clearUrls()">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+                  Xóa
+                </button>
+              </div>
+            </div>
+            <div class="card-sub">Dán 1 hoặc nhiều link (mỗi dòng 1 link: VnExpress, Tuổi Trẻ, Dân Trí, Kenh14, CafeF...)</div>
+            <div class="textarea-wrap">
+              <svg class="textarea-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>
+              <textarea id="urlInput" class="cyber-textarea" placeholder="Dán link bài báo vào đây..."></textarea>
+            </div>
+            <div class="opts-row">
+              <span class="opts-label">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+                Phong cách:
+              </span>
+              <select id="styleSelect" class="cyber-select" style="flex:1; min-width:190px;">
+                <option value="viral">Tin nóng Viral / Giật tít (Hot TikTok)</option>
+                <option value="news">Bản tin Thời sự 24H (Chuyên nghiệp)</option>
+                <option value="story">Kể chuyện cuốn hút (Gần gũi)</option>
+              </select>
+              <label class="cyber-check">
+                <input type="checkbox" id="ignoreHistoryCheck" checked />
+                <span>Làm lại nếu đã có</span>
+              </label>
+            </div>
+            <button id="btnRunUrl" class="btn-hot-gradient" onclick="runFromUrls()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
+              <span>TẠO VIDEO HOT TỪ LINK NÀY</span>
+              <span style="font-size:15px;">🚀</span>
+            </button>
+          </div>
+
+          <!-- Card Right: RSS & Schedule -->
+          <div class="glass-card rss-card-inner">
+            <span class="hot-badge">HOT</span>
+            <div class="card-header">
+              <div class="card-title">
+                <span style="color:#fb923c">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;"><circle cx="6" cy="18" r="2.2"/><path d="M4 11a9 9 0 019 9h-2.5A6.5 6.5 0 004 13.5V11zm0-5a14 14 0 0114 14h-2.5A11.5 11.5 0 004 8.5V6z"/></svg>
+                </span>
+                <span>2. Tự Động Quét Tin Nóng (RSS)</span>
+              </div>
+            </div>
+            <div class="card-sub">Tự tìm bài nổi bật mới nhất chưa từng làm từ danh sách báo RSS.</div>
+            <div class="opts-row" style="margin-top:10px; margin-bottom:10px;">
+              <span class="opts-label">Số video/lượt:</span>
+              <input type="number" id="rssCount" class="cyber-input cyber-num" min="1" max="5" value="1" />
+              <label class="cyber-check" style="margin-left:auto;">
+                <input type="checkbox" id="quickUploadCheck" />
+                <span>Tự đăng TikTok/FB</span>
+              </label>
+            </div>
+            <div class="platform-bar">
+              <span style="color:#9fb2d9; font-weight:600;">Xuất bản:</span>
+              <label class="cyber-check">
+                <input type="checkbox" id="exportTiktokCheck" checked />
+                <span>TikTok</span>
+              </label>
+              <label class="cyber-check">
+                <input type="checkbox" id="exportFacebookCheck" checked />
+                <span>Facebook</span>
+              </label>
+            </div>
+            <div class="rss-actions-bottom">
+              <button id="btnRunRss" class="btn-blue-gradient" onclick="runRssNow()">
+                <span style="font-size:14px;">⚡</span>
+                <span>QUÉT RSS &amp; TẠO VIDEO NGAY</span>
+              </button>
+              <button id="btnToggleSched" class="btn-sched-gradient" onclick="toggleScheduler()">
+                <span class="sched-left">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                  <span id="schedBtnText">BẬT LỊCH CHẠY TỰ ĐỘNG HÀNG NGÀY</span>
+                </span>
+                <span class="toggle-pill"><span class="toggle-knob"></span></span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Progress Card -->
+        <div class="glass-card progress-card">
+          <div class="ring-wrap">
+            <svg class="ring-svg" viewBox="0 0 60 60">
+              <defs>
+                <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#22d3ee"/>
+                  <stop offset="100%" stop-color="#34d399"/>
+                </linearGradient>
+              </defs>
+              <circle class="ring-bg" cx="30" cy="30" r="25" />
+              <circle class="ring-fg" id="progressRing" cx="30" cy="30" r="25" />
+            </svg>
+            <div class="ring-text" id="ringText">0%</div>
+          </div>
+          <div class="progress-mid">
+            <div class="progress-status-row">
+              <span id="statusIcon" style="color:#34d399;">●</span>
+              <span id="statusText">Sẵn sàng. Hãy dán link bài báo hoặc bấm Quét RSS để bắt đầu!</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+          </div>
+          <div class="progress-badge" id="progressBadge">
+            <span style="font-size:20px;" id="badgeEmoji">✨</span>
+            <div>
+              <div class="progress-badge-title" id="badgeTitle">Sẵn sàng!</div>
+              <div class="progress-badge-sub" id="badgeSub">Chờ lệnh tạo video</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Logs Card -->
+        <div class="glass-card log-card">
+          <div class="card-header" style="margin-bottom:0;">
+            <div class="card-title" style="font-size:13px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+              <span>Nhật ký xử lý trực tiếp</span>
+            </div>
+            <button class="btn-ghost" onclick="clearLogs()">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+              Xóa log
+            </button>
+          </div>
+          <div id="logConsole" class="log-console"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: OUTPUT ==================== -->
+      <section class="view-panel" id="view-output">
+        <div class="toolbar">
+          <button class="btn-action" onclick="openSelectedVideo()">▶ Mở xem Video</button>
+          <button class="btn-action green" onclick="copySelectedTitle()">📝 Copy Title</button>
+          <button class="btn-action green" onclick="copySelectedCaption()">📋 Copy Caption + Hashtag</button>
+          <button class="btn-action slate" onclick="copyTitleAndCaption()">Copy tất cả</button>
+          <button class="btn-action slate" onclick="openOutputDir()">📁 Output</button>
+          <div style="display:flex; gap:6px; margin-left:auto; align-items:center;">
+            <button class="filter-pill active" data-filter="all" onclick="setOutputFilter('all')">Tất cả</button>
+            <button class="filter-pill" data-filter="tiktok" onclick="setOutputFilter('tiktok')">TikTok</button>
+            <button class="filter-pill" data-filter="facebook" onclick="setOutputFilter('facebook')">Facebook</button>
+            <button class="btn-action slate" onclick="refreshOutputs()">↻</button>
+          </div>
+        </div>
+        <div class="glass-card" style="flex:1; display:flex; flex-direction:column; min-height:0; gap:9px;">
+          <div class="table-wrap">
+            <table class="cyber-table">
+              <thead>
+                <tr>
+                  <th style="width:110px;">Nền tảng</th>
+                  <th style="width:240px;">Tên file MP4</th>
+                  <th>Tiêu đề bài tin</th>
+                  <th style="width:140px;">Thời gian tạo</th>
+                  <th style="width:82px; text-align:right;">Dung lượng</th>
+                </tr>
+              </thead>
+              <tbody id="outputTableBody"></tbody>
+            </table>
+          </div>
+          <div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px;">
+              <div class="card-title" style="font-size:12.5px;">
+                <span>Title (Tiêu đề đăng tin)</span>
+                <span id="metaPlatformTag"></span>
+              </div>
+              <button class="btn-ghost" onclick="copySelectedTitle()">📋 Copy Title</button>
+            </div>
+            <input type="text" id="titlePreview" class="cyber-input" style="width:100%; font-weight:600; color:#fde68a;" readonly placeholder="Chọn một video trong danh sách để xem / copy Title..." />
+          </div>
+          <div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px;">
+              <div class="card-title" style="font-size:12.5px;">Caption &amp; Hashtag gợi ý:</div>
+              <button class="btn-ghost" onclick="copySelectedCaption()">📋 Copy Caption</button>
+            </div>
+            <textarea id="captionPreview" class="cyber-textarea" style="height:74px; padding-left:12px; font-family:'Segoe UI',sans-serif;" readonly placeholder="Chọn một video trong danh sách để xem caption & hashtag..."></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: HISTORY (DỰ ÁN) ==================== -->
+      <section class="view-panel" id="view-history">
+        <div class="stats-row">
+          <div class="stat-card">
+            <div class="stat-label">Tổng bài đã xử lý (DB)</div>
+            <div class="stat-val" id="statArticles">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Video MP4 trong Output</div>
+            <div class="stat-val" style="color:#34d399;" id="statVideos">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Trạng thái lịch tự động</div>
+            <div class="stat-val" style="color:#fbbf24; font-size:15px; line-height:28px;" id="statSched">Đang tắt</div>
+          </div>
+        </div>
+        <div class="glass-card" style="flex:1; display:flex; flex-direction:column; min-height:0;">
+          <div class="card-header" style="margin-bottom:8px;">
+            <div class="card-title">Lịch sử bài báo đã dựng video</div>
+            <button class="btn-ghost" onclick="refreshHistory()">↻ Làm mới</button>
+          </div>
+          <div class="table-wrap">
+            <table class="cyber-table">
+              <thead>
+                <tr>
+                  <th style="width:110px;">Nguồn báo</th>
+                  <th>Tiêu đề bài báo</th>
+                  <th style="width:140px;">Thời gian</th>
+                  <th style="width:90px;">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody id="historyTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: SETTINGS ==================== -->
+      <section class="view-panel" id="view-settings">
+        <div class="settings-grid">
+          <div class="glass-card purple-edge">
+            <div class="card-title" style="margin-bottom:11px;">⚙ Cấu hình AI &amp; Video</div>
+            <div class="form-row">
+              <label>AI Provider:</label>
+              <select id="cfgProvider" class="cyber-select">
+                <option value="gemini">gemini</option>
+                <option value="openai">openai</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Gemini API Key:</label>
+              <input type="password" id="cfgGeminiKey" class="cyber-input key-field" placeholder="AIza..." />
+            </div>
+            <div class="form-row">
+              <label>Gemini Model:</label>
+              <input type="text" id="cfgGeminiModel" class="cyber-input" placeholder="gemini-3.5-flash-lite" />
+            </div>
+            <div class="form-row">
+              <label>OpenAI API Key:</label>
+              <input type="password" id="cfgOpenaiKey" class="cyber-input key-field" placeholder="sk-..." />
+            </div>
+            <div class="form-row">
+              <label>OpenAI Model:</label>
+              <input type="text" id="cfgOpenaiModel" class="cyber-input" placeholder="gpt-4o-mini" />
+            </div>
+            <div class="form-row">
+              <label>Nguồn giọng đọc:</label>
+              <select id="cfgTtsProvider" class="cyber-select">
+                <option value="viettel">viettel (tự fallback Edge-TTS)</option>
+                <option value="edge">edge (chỉ Microsoft Edge-TTS)</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Viettel TTS Key:</label>
+              <input type="password" id="cfgViettelKey" class="cyber-input key-field" placeholder="Token Viettel AI..." />
+            </div>
+            <div class="form-row">
+              <label>Giọng Viettel AI:</label>
+              <select id="cfgViettelVoice" class="cyber-select">
+                <option value="hn-quynhanh">Quỳnh Anh (Nữ Bắc)</option>
+                <option value="hn-phuongtrang">Phương Trang (Nữ Bắc)</option>
+                <option value="hn-thaochi">Thảo Chi (Nữ Bắc)</option>
+                <option value="hn-thanhha">Thanh Hà (Nữ Bắc)</option>
+                <option value="hn-thanhphuong">Thanh Phương (Nữ Bắc)</option>
+                <option value="hcm-diemmy">Diễm My (Nữ Nam)</option>
+                <option value="hcm-phuongly">Phương Ly (Nữ Nam)</option>
+                <option value="hcm-thuydung">Thùy Dung (Nữ Nam)</option>
+                <option value="hn-leyen">Lê Yến (Nữ Nam)</option>
+                <option value="hcm-thuyduyen">Thùy Duyên (Nữ Nam)</option>
+                <option value="hue-maingoc">Mai Ngọc (Nữ Trung)</option>
+                <option value="hn-thanhtung">Thanh Tùng (Nam Bắc)</option>
+                <option value="hn-namkhanh">Nam Khánh (Nam Bắc)</option>
+                <option value="hn-tienquan">Tiến Quân (Nam Bắc)</option>
+                <option value="hcm-minhquan">Minh Quân (Nam Nam)</option>
+                <option value="hue-baoquoc">Bảo Quốc (Nam Trung)</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Tốc độ Viettel:</label>
+              <select id="cfgViettelSpeed" class="cyber-select">
+                <option value="0.8">0.8 (chậm)</option>
+                <option value="0.9">0.9</option>
+                <option value="1.0">1.0 (chuẩn)</option>
+                <option value="1.1">1.1 (nhanh)</option>
+                <option value="1.2">1.2 (rất nhanh)</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Giọng Edge (dự phòng):</label>
+              <select id="cfgVoice" class="cyber-select">
+                <option value="vi-VN-HoaiMyNeural">vi-VN-HoaiMyNeural</option>
+                <option value="vi-VN-NamMinhNeural">vi-VN-NamMinhNeural</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Tốc độ đọc:</label>
+              <select id="cfgRate" class="cyber-select">
+                <option value="-5%">-5%</option>
+                <option value="+0%">+0%</option>
+                <option value="+5%">+5%</option>
+                <option value="+10%">+10%</option>
+                <option value="+15%">+15%</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Kiểu khung ảnh:</label>
+              <select id="cfgBgMode" class="cyber-select">
+                <option value="cover">cover</option>
+                <option value="blur_bg">blur_bg</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Nhãn TikTok:</label>
+              <input type="text" id="cfgBadge" class="cyber-input" placeholder="TIN NÓNG 24H" />
+            </div>
+            <div class="form-row">
+              <label>Định dạng Facebook:</label>
+              <select id="cfgFbFormat" class="cyber-select">
+                <option value="reel">Reels 9:16 (1080×1920)</option>
+                <option value="feed">Feed 4:5 (1080×1350)</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Nền ảnh Facebook:</label>
+              <select id="cfgFbBgMode" class="cyber-select">
+                <option value="blur_bg">blur_bg (giữ trọn ảnh)</option>
+                <option value="cover">cover (tràn khung)</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Nhãn Facebook:</label>
+              <input type="text" id="cfgFbBadge" class="cyber-input" placeholder="BẢN TIN 24H" />
+            </div>
+            <div class="form-row">
+              <label>Chân trang FB:</label>
+              <input type="text" id="cfgFbFooter" class="cyber-input" placeholder="Theo dõi Page..." />
+            </div>
+            <div class="form-row">
+              <label></label>
+              <label class="cyber-check">
+                <input type="checkbox" id="showKeysCheck" onchange="toggleShowKeys()" />
+                <span>Hiện API Key</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="card-title" style="margin-bottom:11px;">🕒 Lịch chạy, Đăng bài &amp; Nguồn RSS</div>
+            <div style="margin-bottom:8px;">
+              <label class="cyber-check">
+                <input type="checkbox" id="cfgAutoUpload" />
+                <span>Bật tự động đăng bài sau khi dựng (auto_upload)</span>
+              </label>
+            </div>
+            <div style="display:flex; gap:18px; margin-bottom:10px;">
+              <label class="cyber-check">
+                <input type="checkbox" id="cfgTiktok" />
+                <span>Đăng TikTok</span>
+              </label>
+              <label class="cyber-check">
+                <input type="checkbox" id="cfgFacebook" />
+                <span>Đăng Facebook</span>
+              </label>
+            </div>
+            <div class="form-row">
+              <label>Khung giờ (HH:MM):</label>
+              <input type="text" id="cfgSchedules" class="cyber-input" placeholder="07:30, 12:00, 19:30" />
+            </div>
+            <div style="font-size:12px; color:#cbd5e1; margin:8px 0 5px; font-weight:500;">Danh sách nguồn RSS (mỗi dòng: TênBáo | URL):</div>
+            <textarea id="cfgRssText" class="rss-editor" placeholder="VnExpress | https://vnexpress.net/rss/tin-noi-bat.rss"></textarea>
+            <div style="display:flex; gap:8px; margin-top:11px;">
+              <button class="btn-action green" style="flex:1; justify-content:center;" onclick="saveSettings()">💾 LƯU CÀI ĐẶT VÀO CONFIG.JSON</button>
+              <button class="btn-action slate" onclick="openConfigJson()">Mở JSON</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: HELP ==================== -->
+      <section class="view-panel view-scroll" id="view-help">
+        <div class="glass-card purple-edge">
+          <div class="card-title" style="font-size:15px; margin-bottom:10px;">🎧 Hướng dẫn sử dụng nhanh</div>
+          <div style="line-height:1.7; color:#cbd5e1; font-size:13px;">
+            <p><strong>1. Tạo video từ Link bài báo:</strong> Dán 1 hoặc nhiều link báo (mỗi dòng 1 link) ở mục <em>1. Tạo Video Hot Từ Link Bài Báo</em>, chọn phong cách kịch bản (Viral / Thời sự / Kể chuyện) rồi bấm <strong>TẠO VIDEO HOT TỪ LINK NÀY</strong>.</p>
+            <p style="margin-top:8px;"><strong>2. Tự động quét RSS:</strong> Chỉnh <em>Số video/lượt</em> và bấm <strong>QUÉT RSS &amp; TẠO VIDEO NGAY</strong>. Hệ thống tự lọc bài trùng dựa trên cơ sở dữ liệu <code>data/history.db</code>.</p>
+            <p style="margin-top:8px;"><strong>3. Hẹn giờ chạy nền:</strong> Bật nút <strong>BẬT LỊCH CHẠY TỰ ĐỘNG HÀNG NGÀY</strong>. Khung giờ lấy theo tab <em>Cài Đặt</em> (mặc định 07:30, 12:00, 19:30).</p>
+            <p style="margin-top:8px;"><strong>4. API Key Gemini:</strong> Sử dụng model <code>gemini-3.5-flash-lite</code> (tối ưu tốc độ &amp; hỗ trợ key mới). Nếu cần đăng TikTok tự động qua cookie, chạy <code>playwright install chromium</code>.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: ABOUT ==================== -->
+      <section class="view-panel view-scroll" id="view-about">
+        <div class="glass-card">
+          <div class="card-title" style="font-size:16px; margin-bottom:10px;">ℹ Auto News Video Studio 9:16</div>
+          <div style="line-height:1.7; color:#cbd5e1; font-size:13px;">
+            <p><strong>Phiên bản:</strong> 9.16.2026 (Pro UI)</p>
+            <p><strong>Chức năng:</strong> Tự động crawl tin báo chí Việt Nam, viết kịch bản bản tin ngắn bằng AI (Gemini / OpenAI), tạo giọng đọc tiếng Việt bằng <code>edge-tts</code>, dựng video dọc 1080×1920 bằng <code>MoviePy</code> + <code>Pillow</code> và hỗ trợ hẹn giờ <code>APScheduler</code>.</p>
+            <p style="margin-top:10px;">
+              <button class="btn-action slate" onclick="openOutputDir()">📁 Mở thư mục Output</button>
+              <button class="btn-action slate" style="margin-left:8px;" onclick="openConfigJson()">📄 Mở config.json</button>
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Status Bar -->
+    <footer class="status-bar">
+      <div class="sb-group">
+        <span class="sb-item"><span class="dot green" id="sbDot"></span> <strong id="sbStatus" style="color:#6ee7b7;">Sẵn sàng</strong></span>
+        <span class="sb-sep">|</span>
+        <span>Phiên bản 9.16.2026</span>
+        <span class="sb-sep">|</span>
+        <button class="sb-btn" onclick="refreshAll()" title="Làm mới dữ liệu">↻</button>
+      </div>
+      <div class="sb-group">
+        <span class="sb-item">⚡ <span style="color:#fde68a;">Tốc độ cao</span></span>
+        <span class="sb-sep">|</span>
+        <span class="sb-item" id="sbModelLabel">AI: Gemini</span>
+        <span class="sb-sep">|</span>
+        <span class="sb-item" id="sbVideoCount">0 video</span>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const RING_CIRCUMFERENCE = 2 * Math.PI * 25; // ~157.08
+    let selectedVideoPath = null;
+    let outputItems = [];
+    let outputFilter = "all";
+    let isBusy = false;
+    let pollTimer = null;
+
+    function getSelectedPlatforms() {
+      const list = [];
+      if (document.getElementById("exportTiktokCheck")?.checked) list.push("tiktok");
+      if (document.getElementById("exportFacebookCheck")?.checked) list.push("facebook");
+      return list;
+    }
+
+    function setOutputFilter(f) {
+      outputFilter = f;
+      document.querySelectorAll(".filter-pill").forEach(b => {
+        b.classList.toggle("active", b.dataset.filter === f);
+      });
+      renderOutputsTable();
+    }
+
+    function api() {
+      return window.pywebview && window.pywebview.api ? window.pywebview.api : null;
+    }
+
+    function showToast(msg, type = "info") {
+      const container = document.getElementById("toastContainer");
+      const el = document.createElement("div");
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        el.style.transform = "translateX(16px)";
+        el.style.transition = "all 0.2s ease";
+        setTimeout(() => el.remove(), 220);
+      }, 3400);
+    }
+
+    function switchView(name) {
+      document.querySelectorAll(".view-panel").forEach(v => v.classList.remove("active"));
+      const target = document.getElementById(`view-${name}`);
+      if (target) target.classList.add("active");
+
+      document.querySelectorAll(".nav-item").forEach(b => {
+        b.classList.toggle("active", b.dataset.view === name);
+      });
+      document.querySelectorAll(".tab-pill").forEach(b => {
+        b.classList.toggle("active", b.dataset.tab === name);
+      });
+
+      if (name === "output") refreshOutputs();
+      if (name === "history") refreshHistory();
+      if (name === "settings") loadSettings();
+    }
+
+    function escapeHtml(text) {
+      return String(text || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function applyState(state) {
+      if (!state) return;
+      // Busy state
+      isBusy = !!state.is_running;
+      document.getElementById("btnRunUrl").disabled = isBusy;
+      document.getElementById("btnRunRss").disabled = isBusy;
+      const sbDot = document.getElementById("sbDot");
+      const sbStatus = document.getElementById("sbStatus");
+      if (isBusy) {
+        sbDot.className = "dot amber";
+        sbStatus.textContent = "Đang xử lý...";
+        sbStatus.style.color = "#fde68a";
+      } else {
+        sbDot.className = "dot green";
+        sbStatus.textContent = "Sẵn sàng";
+        sbStatus.style.color = "#6ee7b7";
+      }
+
+      // Progress
+      const pct = Math.max(0, Math.min(100, Number(state.progress_pct || 0)));
+      document.getElementById("ringText").textContent = `${pct}%`;
+      document.getElementById("progressFill").style.width = `${pct}%`;
+      document.getElementById("progressRing").style.strokeDashoffset =
+        RING_CIRCUMFERENCE * (1 - pct / 100);
+      document.getElementById("statusText").textContent =
+        state.status_msg || "Sẵn sàng. Hãy dán link bài báo hoặc bấm Quét RSS để bắt đầu!";
+
+      const badgeEmoji = document.getElementById("badgeEmoji");
+      const badgeTitle = document.getElementById("badgeTitle");
+      const badgeSub = document.getElementById("badgeSub");
+      const statusIcon = document.getElementById("statusIcon");
+      if (isBusy) {
+        badgeEmoji.textContent = "⚙️";
+        badgeTitle.textContent = "Đang dựng...";
+        badgeSub.textContent = `${pct}% hoàn thành`;
+        statusIcon.textContent = "●";
+        statusIcon.style.color = "#fbbf24";
+      } else if (pct === 100) {
+        badgeEmoji.textContent = "🚀";
+        badgeTitle.textContent = "Thành công!";
+        badgeSub.textContent = "Video đã sẵn sàng.";
+        statusIcon.textContent = "✔";
+        statusIcon.style.color = "#34d399";
+      } else if ((state.status_msg || "").startsWith("Lỗi")) {
+        badgeEmoji.textContent = "⚠️";
+        badgeTitle.textContent = "Có lỗi";
+        badgeSub.textContent = "Xem nhật ký bên dưới";
+        statusIcon.textContent = "✖";
+        statusIcon.style.color = "#f87171";
+      } else {
+        badgeEmoji.textContent = "✨";
+        badgeTitle.textContent = "Sẵn sàng!";
+        badgeSub.textContent = "Chờ lệnh tạo video";
+        statusIcon.textContent = "●";
+        statusIcon.style.color = "#34d399";
+      }
+
+      // Scheduler state
+      const schedOn = !!state.scheduler_active;
+      const schedBtn = document.getElementById("btnToggleSched");
+      schedBtn.classList.toggle("active", schedOn);
+      document.getElementById("schedBtnText").textContent = schedOn
+        ? "TẮT LỊCH CHẠY TỰ ĐỘNG"
+        : "BẬT LỊCH CHẠY TỰ ĐỘNG HÀNG NGÀY";
+
+      const chip = document.getElementById("schedChip");
+      const chipDot = document.getElementById("schedDot");
+      chip.classList.toggle("on", schedOn);
+      chipDot.className = schedOn ? "dot green" : "dot";
+      document.getElementById("schedChipText").textContent =
+        state.scheduler_label || (schedOn ? "LỊCH TỰ ĐỘNG: ĐANG CHẠY" : "LỊCH TỰ ĐỘNG: ĐANG TẮT");
+      document.getElementById("statSched").textContent = schedOn ? "Đang bật" : "Đang tắt";
+
+      // Counts
+      if (typeof state.video_count === "number") {
+        document.getElementById("sbVideoCount").textContent = `${state.video_count} video`;
+        document.getElementById("statVideos").textContent = String(state.video_count);
+        document.getElementById("sidebarStatsText").innerHTML =
+          `Đã xuất <strong>${state.video_count}</strong> video 9:16<br/>Tự động AI &amp; Edge-TTS`;
+      }
+      if (state.model_label) {
+        document.getElementById("sbModelLabel").textContent = state.model_label;
+      }
+
+      // Append logs
+      if (Array.isArray(state.new_logs) && state.new_logs.length > 0) {
+        const box = document.getElementById("logConsole");
+        const nearBottom = box.scrollHeight - box.clientHeight - box.scrollTop < 40;
+        for (const item of state.new_logs) {
+          const line = document.createElement("div");
+          let cls = item.level || "INFO";
+          const lower = (item.msg || "").toLowerCase();
+          if (lower.includes("thành công") || lower.includes("hoàn tất") || lower.includes("xuất video")) {
+            cls = "SUCCESS";
+          }
+          line.className = `log-line ${cls}`;
+          line.textContent = item.msg;
+          box.appendChild(line);
+        }
+        // Keep console snappy
+        while (box.children.length > 600) {
+          box.removeChild(box.firstChild);
+        }
+        if (nearBottom) {
+          box.scrollTop = box.scrollHeight;
+        }
+      }
+
+      // Notify toasts from backend
+      if (Array.isArray(state.toasts)) {
+        for (const t of state.toasts) {
+          showToast(t.msg, t.type || "info");
+          if (t.refresh_outputs) refreshOutputs();
+          if (t.switch_to) switchView(t.switch_to);
+        }
+      }
+    }
+
+    async function pollLoop() {
+      const a = api();
+      if (a) {
+        try {
+          const state = await a.poll_state();
+          applyState(state);
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      pollTimer = setTimeout(pollLoop, 250);
+    }
+
+    async function loadSettings() {
+      const a = api();
+      if (!a) return;
+      try {
+        const cfg = await a.get_settings();
+        document.getElementById("cfgProvider").value = cfg.provider || "gemini";
+        document.getElementById("cfgGeminiKey").value = cfg.gemini_api_key || "";
+        document.getElementById("cfgGeminiModel").value = cfg.gemini_model || "gemini-3.5-flash-lite";
+        document.getElementById("cfgOpenaiKey").value = cfg.openai_api_key || "";
+        document.getElementById("cfgOpenaiModel").value = cfg.openai_model || "gpt-4o-mini";
+        document.getElementById("cfgTtsProvider").value = cfg.tts_provider || "viettel";
+        document.getElementById("cfgViettelKey").value = cfg.viettel_api_key || "";
+        document.getElementById("cfgViettelVoice").value = cfg.viettel_voice || "hn-quynhanh";
+        document.getElementById("cfgViettelSpeed").value = String(cfg.viettel_speed || "1.0");
+        document.getElementById("cfgVoice").value = cfg.voice || "vi-VN-HoaiMyNeural";
+        document.getElementById("cfgRate").value = cfg.rate || "+5%";
+        document.getElementById("cfgBgMode").value = cfg.bg_mode || "cover";
+        document.getElementById("cfgBadge").value = cfg.header_badge || "TIN NÓNG 24H";
+        document.getElementById("cfgFbFormat").value = cfg.facebook_format || "reel";
+        document.getElementById("cfgFbBgMode").value = cfg.facebook_bg_mode || "blur_bg";
+        document.getElementById("cfgFbBadge").value = cfg.facebook_header_badge || "BẢN TIN 24H";
+        document.getElementById("cfgFbFooter").value = cfg.facebook_footer || "Theo dõi Page để cập nhật tin nóng mỗi ngày";
+        const plats = Array.isArray(cfg.export_platforms) ? cfg.export_platforms : ["tiktok", "facebook"];
+        document.getElementById("exportTiktokCheck").checked = plats.includes("tiktok");
+        document.getElementById("exportFacebookCheck").checked = plats.includes("facebook");
+        document.getElementById("cfgAutoUpload").checked = !!cfg.auto_upload;
+        document.getElementById("quickUploadCheck").checked = !!cfg.auto_upload;
+        document.getElementById("cfgTiktok").checked = !!cfg.tiktok;
+        document.getElementById("cfgFacebook").checked = !!cfg.facebook;
+        document.getElementById("cfgSchedules").value = cfg.schedule_times || "07:30, 12:00, 19:30";
+        document.getElementById("cfgRssText").value = cfg.rss_text || "";
+        document.getElementById("rssCount").value = cfg.videos_per_run || 1;
+      } catch (e) {
+        showToast("Lỗi tải cài đặt: " + e, "error");
+      }
+    }
+
+    function toggleShowKeys() {
+      const show = document.getElementById("showKeysCheck").checked;
+      document.querySelectorAll(".key-field").forEach(el => {
+        el.type = show ? "text" : "password";
+      });
+    }
+
+    async function saveSettings() {
+      const a = api();
+      if (!a) return;
+      const payload = {
+        provider: document.getElementById("cfgProvider").value,
+        gemini_api_key: document.getElementById("cfgGeminiKey").value.trim(),
+        gemini_model: document.getElementById("cfgGeminiModel").value.trim(),
+        openai_api_key: document.getElementById("cfgOpenaiKey").value.trim(),
+        openai_model: document.getElementById("cfgOpenaiModel").value.trim(),
+        tts_provider: document.getElementById("cfgTtsProvider").value,
+        viettel_api_key: document.getElementById("cfgViettelKey").value.trim(),
+        viettel_voice: document.getElementById("cfgViettelVoice").value,
+        viettel_speed: Number(document.getElementById("cfgViettelSpeed").value) || 1.0,
+        voice: document.getElementById("cfgVoice").value,
+        rate: document.getElementById("cfgRate").value,
+        bg_mode: document.getElementById("cfgBgMode").value,
+        header_badge: document.getElementById("cfgBadge").value.trim(),
+        facebook_format: document.getElementById("cfgFbFormat").value,
+        facebook_bg_mode: document.getElementById("cfgFbBgMode").value,
+        facebook_header_badge: document.getElementById("cfgFbBadge").value.trim(),
+        facebook_footer: document.getElementById("cfgFbFooter").value.trim(),
+        export_platforms: getSelectedPlatforms(),
+        auto_upload: document.getElementById("cfgAutoUpload").checked,
+        tiktok: document.getElementById("cfgTiktok").checked,
+        facebook: document.getElementById("cfgFacebook").checked,
+        schedule_times: document.getElementById("cfgSchedules").value.trim(),
+        rss_text: document.getElementById("cfgRssText").value,
+      };
+      const res = await a.save_settings(payload);
+      if (res && res.ok) {
+        document.getElementById("quickUploadCheck").checked = payload.auto_upload;
+        showToast("Đã lưu cài đặt vào config.json!", "success");
+      } else {
+        showToast((res && res.message) || "Không thể lưu cài đặt.", "error");
+      }
+    }
+
+    async function pasteClipboard() {
+      const a = api();
+      if (!a) return;
+      const txt = await a.get_clipboard();
+      if (txt) {
+        const box = document.getElementById("urlInput");
+        const cur = box.value.trim();
+        box.value = cur ? `${cur}\n${txt}` : txt;
+        showToast("Đã dán link từ clipboard", "info");
+      }
+    }
+
+    function clearUrls() {
+      document.getElementById("urlInput").value = "";
+    }
+
+    async function clearLogs() {
+      document.getElementById("logConsole").innerHTML = "";
+      const a = api();
+      if (a) await a.clear_logs();
+    }
+
+    async function runFromUrls() {
+      const a = api();
+      if (!a) return;
+      const raw = document.getElementById("urlInput").value.trim();
+      const urls = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      if (urls.length === 0) {
+        showToast("Vui lòng dán ít nhất 1 đường link bài báo!", "warning");
+        return;
+      }
+      const platforms = getSelectedPlatforms();
+      if (platforms.length === 0) {
+        showToast("Hãy chọn ít nhất 1 nền tảng (TikTok hoặc Facebook)!", "warning");
+        return;
+      }
+      const res = await a.run_from_urls({
+        urls,
+        style: document.getElementById("styleSelect").value,
+        ignore_history: document.getElementById("ignoreHistoryCheck").checked,
+        auto_upload: document.getElementById("quickUploadCheck").checked,
+        platforms,
+      });
+      if (res && !res.ok) {
+        showToast(res.message || "Không thể bắt đầu.", "warning");
+        if (res.switch_to) switchView(res.switch_to);
+      }
+    }
+
+    async function runRssNow() {
+      const a = api();
+      if (!a) return;
+      const platforms = getSelectedPlatforms();
+      if (platforms.length === 0) {
+        showToast("Hãy chọn ít nhất 1 nền tảng (TikTok hoặc Facebook)!", "warning");
+        return;
+      }
+      const res = await a.run_rss_now({
+        limit: Number(document.getElementById("rssCount").value) || 1,
+        style: document.getElementById("styleSelect").value,
+        auto_upload: document.getElementById("quickUploadCheck").checked,
+        platforms,
+      });
+      if (res && !res.ok) {
+        showToast(res.message || "Không thể bắt đầu.", "warning");
+        if (res.switch_to) switchView(res.switch_to);
+      }
+    }
+
+    async function toggleScheduler() {
+      const a = api();
+      if (!a) return;
+      const res = await a.toggle_scheduler();
+      if (res && res.ok) {
+        showToast(res.message, res.active ? "success" : "info");
+      } else if (res) {
+        showToast(res.message || "Không thể bật lịch.", "warning");
+        if (res.switch_to) switchView(res.switch_to);
+      }
+    }
+
+    function platformBadgeHtml(plat, res) {
+      if (plat === "tiktok") return `<span class="tag-tiktok">♪ TikTok</span>`;
+      if (plat === "facebook") {
+        const shortRes = res === "1080x1350" ? "4:5" : "Reel";
+        return `<span class="tag-facebook">f FB ${shortRes}</span>`;
+      }
+      return `<span class="tag-common">Chung</span>`;
+    }
+
+    function fillMetaPreview(item) {
+      document.getElementById("titlePreview").value = item ? (item.title || item.headline || "") : "";
+      document.getElementById("captionPreview").value = item ? (item.full_caption || "") : "";
+      document.getElementById("metaPlatformTag").innerHTML = item
+        ? platformBadgeHtml(item.platform, item.resolution)
+        : "";
+    }
+
+    function renderOutputsTable() {
+      const tbody = document.getElementById("outputTableBody");
+      tbody.innerHTML = "";
+      const filtered = outputItems.filter(it =>
+        outputFilter === "all" ? true : it.platform === outputFilter
+      );
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Chưa có video nào phù hợp bộ lọc. Hãy dán link hoặc quét RSS để tạo video!</td></tr>`;
+        selectedVideoPath = null;
+        fillMetaPreview(null);
+        return;
+      }
+      const hasSelected = filtered.some(it => it.path === selectedVideoPath);
+      filtered.forEach((item, idx) => {
+        const tr = document.createElement("tr");
+        tr.dataset.path = item.path;
+        if (item.path === selectedVideoPath || (!hasSelected && idx === 0)) {
+          tr.classList.add("selected");
+          selectedVideoPath = item.path;
+          fillMetaPreview(item);
+        }
+        tr.innerHTML = `
+          <td>${platformBadgeHtml(item.platform, item.resolution)}</td>
+          <td style="font-family:Consolas,monospace; color:#7dd3fc;">${escapeHtml(item.filename)}</td>
+          <td>${escapeHtml(item.headline)}</td>
+          <td style="color:#9fb2d9;">${escapeHtml(item.created)}</td>
+          <td style="text-align:right; color:#6ee7b7; font-weight:700;">${escapeHtml(item.size)}</td>
+        `;
+        tr.onclick = () => {
+          document.querySelectorAll("#outputTableBody tr").forEach(r => r.classList.remove("selected"));
+          tr.classList.add("selected");
+          selectedVideoPath = item.path;
+          fillMetaPreview(item);
+        };
+        tr.ondblclick = () => openSelectedVideo();
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function refreshOutputs() {
+      const a = api();
+      if (!a) return;
+      outputItems = (await a.list_outputs()) || [];
+      renderOutputsTable();
+    }
+
+    async function refreshHistory() {
+      const a = api();
+      if (!a) return;
+      const items = (await a.list_history()) || [];
+      document.getElementById("statArticles").textContent = String(items.length);
+      const tbody = document.getElementById("historyTableBody");
+      tbody.innerHTML = "";
+      if (items.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Chưa có bài báo nào trong lịch sử xử lý.</td></tr>`;
+        return;
+      }
+      for (const row of items) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td style="color:#7dd3fc; font-weight:700;">${escapeHtml(row.source)}</td>
+          <td>${escapeHtml(row.title)}</td>
+          <td style="color:#9fb2d9;">${escapeHtml(row.processed_at)}</td>
+          <td><span class="tag-done">${escapeHtml(row.status)}</span></td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function openSelectedVideo() {
+      if (!selectedVideoPath) {
+        showToast("Vui lòng chọn 1 video trong danh sách.", "warning");
+        return;
+      }
+      await api().open_video(selectedVideoPath);
+    }
+
+    async function copySelectedTitle() {
+      const text = document.getElementById("titlePreview").value.trim();
+      if (!text) {
+        showToast("Chưa có Title để copy.", "warning");
+        return;
+      }
+      await api().set_clipboard(text);
+      showToast("Đã sao chép Title vào Clipboard!", "success");
+    }
+
+    async function copySelectedCaption() {
+      const text = document.getElementById("captionPreview").value.trim();
+      if (!text) {
+        showToast("Chưa có caption để copy.", "warning");
+        return;
+      }
+      await api().set_clipboard(text);
+      showToast("Đã sao chép Caption & Hashtag vào Clipboard!", "success");
+    }
+
+    async function copyTitleAndCaption() {
+      const title = document.getElementById("titlePreview").value.trim();
+      const cap = document.getElementById("captionPreview").value.trim();
+      const combined = [title, cap].filter(Boolean).join("\n\n");
+      if (!combined) {
+        showToast("Chưa có nội dung để copy.", "warning");
+        return;
+      }
+      await api().set_clipboard(combined);
+      showToast("Đã sao chép Title + Caption + Hashtag!", "success");
+    }
+
+    async function openOutputDir() {
+      const a = api();
+      if (a) await a.open_output_dir();
+    }
+
+    async function openConfigJson() {
+      const a = api();
+      if (a) await a.open_config_json();
+    }
+
+    async function refreshAll() {
+      await loadSettings();
+      await refreshOutputs();
+      await refreshHistory();
+      showToast("Đã làm mới dữ liệu", "info");
+    }
+
+    function initApp() {
+      loadSettings();
+      refreshOutputs();
+      refreshHistory();
+      pollLoop();
+    }
+
+    window.addEventListener("pywebviewready", initApp);
+  </script>
+</body>
+</html>
