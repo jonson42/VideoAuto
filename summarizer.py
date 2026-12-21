@@ -208,13 +208,29 @@ class NewsSummarizer:
             raise RuntimeError("OpenAI API trả về nội dung rỗng.")
         return content
 
+    def _has_valid_key(self, provider: str) -> bool:
+        if provider == "gemini":
+            return bool(self.gemini_api_key and "YOUR_GEMINI_API_KEY" not in self.gemini_api_key)
+        if provider == "openai":
+            return bool(self.openai_api_key and "YOUR_OPENAI_API_KEY" not in self.openai_api_key)
+        return False
+
+    def _call_provider(self, provider: str, system_prompt: str, user_prompt: str) -> str:
+        if provider == "gemini":
+            return self._call_gemini(system_prompt, user_prompt)
+        if provider == "openai":
+            return self._call_openai(system_prompt, user_prompt)
+        raise ValueError(
+            f"AI provider không hỗ trợ: '{provider}'. Hãy chọn 'gemini' hoặc 'openai'."
+        )
+
     def generate_script(
         self,
         article: Article,
         max_retries: int = 3,
         style: str | None = None,
     ) -> NewsScript:
-        """Gọi AI tóm tắt bài báo với cơ chế retry tự động khi gặp lỗi mạng/rate-limit."""
+        """Gọi AI tóm tắt bài báo với retry và tự động chuyển dự phòng giữa OpenAI <-> Gemini."""
         chosen_style = (style or self.script_style or "viral").lower().strip()
         style_note = SCRIPT_STYLES.get(chosen_style, SCRIPT_STYLES["viral"])
         system_prompt = (
@@ -223,93 +239,103 @@ class NewsSummarizer:
         )
         user_prompt = self._build_user_prompt(article)
 
+        providers_to_try: list[str] = [self.provider]
+        backup_provider = "openai" if self.provider == "gemini" else "gemini"
+        if self._has_valid_key(backup_provider):
+            providers_to_try.append(backup_provider)
+
         last_error: Exception | None = None
-        for attempt in range(1, max_retries + 1):
-            try:
-                logger.info(
-                    "Đang gọi AI [%s] biên tập kịch bản (lần %d/%d)...",
-                    self.provider,
-                    attempt,
-                    max_retries,
-                )
-                if self.provider == "gemini":
-                    raw_output = self._call_gemini(system_prompt, user_prompt)
-                elif self.provider == "openai":
-                    raw_output = self._call_openai(system_prompt, user_prompt)
-                else:
-                    raise ValueError(
-                        f"AI provider không hỗ trợ: '{self.provider}'. Hãy chọn 'gemini' hoặc 'openai'."
-                    )
-
-                data = self._extract_json(raw_output)
-                spoken_script = self._sanitize_spoken_text(
-                    str(data.get("spoken_script", ""))
-                )
-                if len(spoken_script.split()) < 30:
-                    raise ValueError(
-                        f"Kịch bản AI tạo ra quá ngắn ({len(spoken_script.split())} từ)."
-                    )
-
-                headline = str(data.get("headline") or article.title).strip()
-                caption = str(data.get("caption") or article.title).strip()
-                topic = str(data.get("topic") or "Tin tức & Thời sự").strip()
-                raw_fb_topics = data.get("facebook_topics") or [topic]
-                facebook_topics = [
-                    str(t).strip() for t in raw_fb_topics if str(t).strip()
-                ][:3]
-                if not facebook_topics:
-                    facebook_topics = [topic]
-
-                pinned_comment = str(
-                    data.get("pinned_comment")
-                    or "Bạn có góc nhìn như thế nào về thông tin này? Hãy để lại bình luận cùng thảo luận nhé!"
-                ).strip()
-
-                # Lọc bỏ các hashtag rác chung chung làm loãng tín hiệu chủ đề trên Facebook Reels
-                generic_ban = {"#fyp", "#xuhuong", "#shorts", "#viral", "#reels", "#trending"}
-                raw_tags = data.get("hashtags") or []
-                hashtags: list[str] = []
-                for tag in raw_tags:
-                    cleaned_tag = str(tag).strip()
-                    if not cleaned_tag:
-                        continue
-                    if not cleaned_tag.startswith("#"):
-                        cleaned_tag = f"#{cleaned_tag}"
-                    if cleaned_tag.lower() not in generic_ban and cleaned_tag not in hashtags:
-                        hashtags.append(cleaned_tag)
-
-                # Chỉ bổ sung default hashtags nếu AI trả về ít hơn 3 hashtag
-                for default_tag in self.default_hashtags:
-                    if len(hashtags) >= 5:
-                        break
-                    if default_tag.lower() not in generic_ban and default_tag not in hashtags:
-                        hashtags.append(default_tag)
-
-                script = NewsScript(
-                    headline=headline,
-                    spoken_script=spoken_script,
-                    caption=caption,
-                    hashtags=hashtags[:5],
-                    topic=topic,
-                    facebook_topics=facebook_topics,
-                    pinned_comment=pinned_comment,
-                )
-                logger.info(
-                    "Đã tạo kịch bản (%d từ) | Chủ đề: %s | Headline: %s",
-                    len(script.spoken_script.split()),
-                    script.topic,
-                    script.headline,
-                )
-                return script
-
-            except Exception as exc:
-                last_error = exc
+        for p_idx, active_provider in enumerate(providers_to_try):
+            if p_idx > 0:
                 logger.warning(
-                    "Lỗi gọi AI (lần %d/%d): %s", attempt, max_retries, exc
+                    "AI chính [%s] đang lỗi/quá tải -> tự động chuyển dự phòng sang [%s]!",
+                    providers_to_try[0],
+                    active_provider,
                 )
-                if attempt < max_retries:
-                    time.sleep(2 * attempt)
+            for attempt in range(1, max_retries + 1):
+                try:
+                    logger.info(
+                        "Đang gọi AI [%s] biên tập kịch bản (lần %d/%d)...",
+                        active_provider,
+                        attempt,
+                        max_retries,
+                    )
+                    raw_output = self._call_provider(
+                        active_provider, system_prompt, user_prompt
+                    )
+
+                    data = self._extract_json(raw_output)
+                    spoken_script = self._sanitize_spoken_text(
+                        str(data.get("spoken_script", ""))
+                    )
+                    if len(spoken_script.split()) < 30:
+                        raise ValueError(
+                            f"Kịch bản AI tạo ra quá ngắn ({len(spoken_script.split())} từ)."
+                        )
+
+                    headline = str(data.get("headline") or article.title).strip()
+                    caption = str(data.get("caption") or article.title).strip()
+                    topic = str(data.get("topic") or "Tin tức & Thời sự").strip()
+                    raw_fb_topics = data.get("facebook_topics") or [topic]
+                    facebook_topics = [
+                        str(t).strip() for t in raw_fb_topics if str(t).strip()
+                    ][:3]
+                    if not facebook_topics:
+                        facebook_topics = [topic]
+
+                    pinned_comment = str(
+                        data.get("pinned_comment")
+                        or "Bạn có góc nhìn như thế nào về thông tin này? Hãy để lại bình luận cùng thảo luận nhé!"
+                    ).strip()
+
+                    generic_ban = {"#fyp", "#xuhuong", "#shorts", "#viral", "#reels", "#trending"}
+                    raw_tags = data.get("hashtags") or []
+                    hashtags: list[str] = []
+                    for tag in raw_tags:
+                        cleaned_tag = str(tag).strip()
+                        if not cleaned_tag:
+                            continue
+                        if not cleaned_tag.startswith("#"):
+                            cleaned_tag = f"#{cleaned_tag}"
+                        if cleaned_tag.lower() not in generic_ban and cleaned_tag not in hashtags:
+                            hashtags.append(cleaned_tag)
+
+                    for default_tag in self.default_hashtags:
+                        if len(hashtags) >= 5:
+                            break
+                        if default_tag.lower() not in generic_ban and default_tag not in hashtags:
+                            hashtags.append(default_tag)
+
+                    script = NewsScript(
+                        headline=headline,
+                        spoken_script=spoken_script,
+                        caption=caption,
+                        hashtags=hashtags[:5],
+                        topic=topic,
+                        facebook_topics=facebook_topics,
+                        pinned_comment=pinned_comment,
+                    )
+                    logger.info(
+                        "Đã tạo kịch bản [%s] (%d từ) | Chủ đề: %s | Headline: %s",
+                        active_provider.upper(),
+                        len(script.spoken_script.split()),
+                        script.topic,
+                        script.headline,
+                    )
+                    return script
+
+                except Exception as exc:
+                    last_error = exc
+                    logger.warning(
+                        "Lỗi gọi AI [%s] (lần %d/%d): %s",
+                        active_provider,
+                        attempt,
+                        max_retries,
+                        exc,
+                    )
+                    if attempt < max_retries:
+                        time.sleep(2 * attempt)
 
         raise RuntimeError(
-            f"Không thể tạo kịch bản sau {max_retries} lần thử: {last_error}"
+            f"Không thể tạo kịch bản sau khi thử {', '.join(providers_to_try)}: {last_error}"
         )
