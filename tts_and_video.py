@@ -189,6 +189,18 @@ class TTSAndVideoBuilder:
             self.video_cfg.get("auto_ambient_bgm", True)
         )
         self.header_badge: str = self.video_cfg.get("header_badge", "TIN NÓNG 24H")
+        self.enable_logo: bool = bool(self.video_cfg.get("enable_logo", True))
+        self.logo_path: str = str(
+            self.video_cfg.get("logo_path", "assets/penguin_logo.png")
+        ).strip()
+        self.logo_size: int = int(self.video_cfg.get("logo_size", 138))
+        self.logo_position: str = (
+            str(self.video_cfg.get("logo_position", "top_right")).lower().strip()
+            or "top_right"
+        )
+        self.logo_opacity: float = max(
+            0.15, min(1.0, float(self.video_cfg.get("logo_opacity", 0.96)))
+        )
         self.bg_music_path: str = self.video_cfg.get("bg_music_path", "")
         self.bg_music_volume: float = float(
             self.video_cfg.get("bg_music_volume", 0.08)
@@ -810,6 +822,30 @@ class TTSAndVideoBuilder:
             lines.append(" ".join(current))
         return lines
 
+    def _load_brand_logo(self, size: int) -> Image.Image | None:
+        """Tải biểu tượng độc quyền của kênh (mặc định: chim cánh cụt đọc báo)."""
+        if not self.enable_logo or not self.logo_path:
+            return None
+        candidate = Path(self.logo_path)
+        if not candidate.is_absolute():
+            candidate = Path(__file__).resolve().parent / candidate
+        if not candidate.is_file():
+            logger.debug("Không tìm thấy file logo thương hiệu: %s", candidate)
+            return None
+        try:
+            with Image.open(candidate) as raw:
+                logo = raw.convert("RGBA").resize(
+                    (size, size), Image.Resampling.LANCZOS
+                )
+            if self.logo_opacity < 0.999:
+                r, g, b, a = logo.split()
+                a = a.point(lambda px: int(px * self.logo_opacity))
+                logo = Image.merge("RGBA", (r, g, b, a))
+            return logo
+        except Exception as exc:
+            logger.warning("Không thể tải logo thương hiệu (%s): %s", candidate, exc)
+            return None
+
     def _render_header_overlay(
         self,
         headline: str,
@@ -818,9 +854,8 @@ class TTSAndVideoBuilder:
         topic: str = "",
     ) -> np.ndarray:
         """
-        Vẽ tiêu đề sạch KHÔNG VIỀN HỘP (borderless editorial style):
-        - Phủ bóng tối siêu nhẹ vùng trên để giữ >80% khung hình tràn viền sáng rõ.
-        - Hiển thị nhãn chủ đề rõ ràng để tăng độ nhận diện 'Có chủ đề'.
+        Vẽ tiêu đề sạch KHÔNG VIỀN HỘP (borderless editorial style)
+        kèm biểu tượng thương hiệu độc quyền (mặc định: chim cánh cụt đọc báo).
         """
         p = profile or self._get_profile("tiktok")
         canvas = Image.new("RGBA", (p.width, p.height), (0, 0, 0, 0))
@@ -840,23 +875,54 @@ class TTSAndVideoBuilder:
                 alpha = int(115 * (i / max(bot_grad_h, 1)) ** 1.6)
                 draw.line([(0, y), (p.width, y)], fill=(8, 12, 22, alpha))
 
-        # 2. Nhãn chủ đề gọn gàng: "BẢN TIN 24H  •  <CHỦ ĐỀ>"
-        margin_x = 56
+        margin_x = 52
         top_y = p.top_margin_y
+
+        # Chuẩn bị biểu tượng độc quyền của kênh (chừa khoảng trống tự động để không đè chữ)
+        logo_size = min(max(72, self.logo_size), 220)
+        if p.height <= 1400:
+            logo_size = int(logo_size * 0.88)
+        logo_img = self._load_brand_logo(logo_size)
+
+        text_left_x = margin_x
+        text_right_reserve = margin_x
+        if logo_img is not None:
+            if self.logo_position == "top_right":
+                lx = p.width - margin_x - logo_size
+                ly = max(24, top_y - 12)
+                canvas.alpha_composite(logo_img, (lx, ly))
+                text_right_reserve = margin_x + logo_size + 22
+            elif self.logo_position == "top_left":
+                lx = margin_x
+                ly = max(24, top_y - 12)
+                canvas.alpha_composite(logo_img, (lx, ly))
+                text_left_x = margin_x + logo_size + 22
+            elif self.logo_position == "bottom_left":
+                lx = margin_x
+                ly = p.height - logo_size - (110 if p.height <= 1400 else 250)
+                canvas.alpha_composite(logo_img, (lx, ly))
+            elif self.logo_position == "bottom_right":
+                lx = p.width - margin_x - logo_size
+                ly = p.height - logo_size - (110 if p.height <= 1400 else 250)
+                canvas.alpha_composite(logo_img, (lx, ly))
+
+        avail_text_w = max(320, p.width - text_left_x - text_right_reserve)
+
+        # 2. Nhãn chủ đề gọn gàng: "BẢN TIN 24H  •  <CHỦ ĐỀ>"
         badge_font = self._load_font(p.badge_font_size)
         topic_label = topic.upper() if topic else source.upper()
         badge_text = f" {p.badge_text.upper()}  •  {topic_label} "
         badge_box = draw.textbbox((0, 0), badge_text, font=badge_font)
-        bw = min(p.width - margin_x * 2, badge_box[2] - badge_box[0] + 24)
+        bw = min(avail_text_w, badge_box[2] - badge_box[0] + 24)
         bh = badge_box[3] - badge_box[1] + 20
 
         draw.rounded_rectangle(
-            [margin_x, top_y, margin_x + bw, top_y + bh],
+            [text_left_x, top_y, text_left_x + bw, top_y + bh],
             radius=10,
             fill=p.badge_fill,
         )
         draw.text(
-            (margin_x + 12, top_y + 7),
+            (text_left_x + 12, top_y + 7),
             badge_text,
             font=badge_font,
             fill=(255, 255, 255, 255),
@@ -864,20 +930,19 @@ class TTSAndVideoBuilder:
 
         # 3. Tiêu đề trực tiếp trên ảnh KHÔNG khung viền hộp (tối đa 2 dòng gọn gàng)
         title_font = self._load_font(p.title_font_size)
-        max_text_w = p.width - margin_x * 2
-        lines = self._wrap_text(draw, headline, title_font, max_text_w)[:2]
+        lines = self._wrap_text(draw, headline, title_font, avail_text_w)[:2]
 
         line_height = int(p.title_font_size * 1.28)
         y_cursor = top_y + bh + 16
         for line in lines:
             draw.text(
-                (margin_x + 3, y_cursor + 4),
+                (text_left_x + 3, y_cursor + 4),
                 line,
                 font=title_font,
                 fill=(0, 0, 0, 175),
             )
             draw.text(
-                (margin_x, y_cursor),
+                (text_left_x, y_cursor),
                 line,
                 font=title_font,
                 fill=(255, 255, 255, 255),

@@ -1783,6 +1783,21 @@
               <input type="text" id="cfgFbFooter" class="cyber-input" placeholder="Theo dõi Page..." />
             </div>
             <div class="form-row">
+              <label>Logo độc quyền:</label>
+              <div style="display:flex; gap:10px; align-items:center; width:100%;">
+                <label class="cyber-check" style="white-space:nowrap;">
+                  <input type="checkbox" id="cfgEnableLogo" checked />
+                  <span>🐧 Chim cánh cụt</span>
+                </label>
+                <select id="cfgLogoPos" class="cyber-select" style="flex:1;">
+                  <option value="top_right">Góc trên phải (khuyên dùng)</option>
+                  <option value="top_left">Góc trên trái</option>
+                  <option value="bottom_left">Góc dưới trái</option>
+                  <option value="bottom_right">Góc dưới phải</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
               <label></label>
               <label class="cyber-check">
                 <input type="checkbox" id="showKeysCheck" onchange="toggleShowKeys()" />
@@ -2090,6 +2105,8 @@
         document.getElementById("cfgFbBgMode").value = cfg.facebook_bg_mode || "cover";
         document.getElementById("cfgFbBadge").value = cfg.facebook_header_badge || "BẢN TIN 24H";
         document.getElementById("cfgFbFooter").value = cfg.facebook_footer || "Theo dõi Page để cập nhật tin nóng mỗi ngày";
+        document.getElementById("cfgEnableLogo").checked = cfg.enable_logo !== false;
+        document.getElementById("cfgLogoPos").value = cfg.logo_position || "top_right";
         const plats = Array.isArray(cfg.export_platforms) ? cfg.export_platforms : ["tiktok", "facebook"];
         document.getElementById("exportTiktokCheck").checked = plats.includes("tiktok");
         document.getElementById("exportFacebookCheck").checked = plats.includes("facebook");
@@ -2133,6 +2150,8 @@
         facebook_bg_mode: document.getElementById("cfgFbBgMode").value,
         facebook_header_badge: document.getElementById("cfgFbBadge").value.trim(),
         facebook_footer: document.getElementById("cfgFbFooter").value.trim(),
+        enable_logo: document.getElementById("cfgEnableLogo").checked,
+        logo_position: document.getElementById("cfgLogoPos").value,
         export_platforms: getSelectedPlatforms(),
         auto_upload: document.getElementById("cfgAutoUpload").checked,
         tiktok: document.getElementById("cfgTiktok").checked,

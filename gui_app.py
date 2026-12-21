@@ -301,6 +301,8 @@ class StudioAPI:
             "rate": tts.get("rate", "+5%"),
             "bg_mode": video.get("bg_mode", "cover"),
             "header_badge": video.get("header_badge", "TIN NÓNG 24H"),
+            "enable_logo": bool(video.get("enable_logo", True)),
+            "logo_position": video.get("logo_position", "top_right"),
             "export_platforms": video.get("export_platforms", ["tiktok", "facebook"]),
             "facebook_format": video.get("facebook_format", "reel"),
             "facebook_bg_mode": video.get("facebook_bg_mode", "cover"),
@@ -364,6 +366,13 @@ class StudioAPI:
             self.config["video"]["header_badge"] = (
                 str(payload.get("header_badge", "")).strip() or "TIN NÓNG 24H"
             )
+            if "enable_logo" in payload:
+                self.config["video"]["enable_logo"] = bool(payload.get("enable_logo"))
+            if "logo_position" in payload:
+                self.config["video"]["logo_position"] = (
+                    str(payload.get("logo_position", "top_right")).strip().lower()
+                    or "top_right"
+                )
             self.config["video"]["facebook_format"] = (
                 str(payload.get("facebook_format", "reel")).strip().lower() or "reel"
             )
