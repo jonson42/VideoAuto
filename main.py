@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import shutil
 import sys
 from logging.handlers import RotatingFileHandler
@@ -26,6 +27,7 @@ from dotenv import load_dotenv
 
 from crawler import Article, HistoryDB, NewsCrawler
 from summarizer import NewsSummarizer
+from telegram_notifier import TelegramNotifier
 from tts_and_video import TTSAndVideoBuilder
 from uploader import VideoUploader
 
@@ -74,7 +76,23 @@ def load_config(config_path: str | Path) -> dict[str, Any]:
             shutil.copyfile(example_path, path)
         else:
             raise FileNotFoundError(f"Không tìm thấy file cấu hình: {path.resolve()}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    cfg = json.loads(path.read_text(encoding="utf-8"))
+
+    # Cho phép ghi đè nhanh qua biến môi trường (tiện lợi cho GitHub Actions / Docker)
+    if os.getenv("AI_PROVIDER"):
+        cfg.setdefault("ai", {})["provider"] = os.getenv("AI_PROVIDER", "").strip()
+    if os.getenv("GEMINI_MODEL"):
+        cfg.setdefault("ai", {})["gemini_model"] = os.getenv("GEMINI_MODEL", "").strip()
+    if os.getenv("OPENAI_MODEL"):
+        cfg.setdefault("ai", {})["openai_model"] = os.getenv("OPENAI_MODEL", "").strip()
+    if os.getenv("TTS_PROVIDER"):
+        cfg.setdefault("tts", {})["provider"] = os.getenv("TTS_PROVIDER", "").strip()
+    if os.getenv("VIDEO_BITRATE"):
+        cfg.setdefault("video", {})["bitrate"] = os.getenv("VIDEO_BITRATE", "").strip()
+    if os.getenv("TELEGRAM_ENABLED", "").lower() in ("1", "true", "yes"):
+        cfg.setdefault("telegram", {})["enabled"] = True
+
+    return cfg
 
 
 def _build_platform_caption_and_tags(
@@ -191,6 +209,7 @@ def process_articles(
     force_no_upload: bool = False,
     script_style: str | None = None,
     target_platforms: list[str] | None = None,
+    send_telegram: bool = False,
     progress_callback: Callable[[int, str], None] | None = None,
 ) -> list[Path]:
     """Chạy Bước 2 -> Bước 5 cho danh sách bài báo đã thu thập và trả về danh sách file video."""
@@ -215,6 +234,8 @@ def process_articles(
     summarizer = NewsSummarizer(config)
     builder = TTSAndVideoBuilder(config)
     uploader = VideoUploader(config)
+    notifier = TelegramNotifier(config)
+    should_send_tg = bool(send_telegram or notifier.enabled)
 
     created_videos: list[Path] = []
     total = len(articles)
@@ -298,6 +319,22 @@ def process_articles(
                     "Đã lưu metadata [%s] -> %s", plat.upper(), meta_path.name
                 )
 
+                # Gửi video + gói Title/Caption/Topics/Comment về Telegram nếu bật
+                if should_send_tg:
+                    full_cap_str = f"{plat_cap}\n\n{' '.join(plat_tags)}".strip()
+                    notifier.send_video_package(
+                        video_path=render_res.video_path,
+                        platform=plat,
+                        title=plat_title,
+                        full_caption=full_cap_str,
+                        topic=script.topic,
+                        facebook_topics=script.facebook_topics,
+                        pinned_comment=script.pinned_comment,
+                        article_url=article.url,
+                        duration=render_res.duration,
+                        resolution=render_res.resolution,
+                    )
+
             primary_video = next(iter(platform_videos.values()))
 
             # Bước 5: Tự động đăng đúng video lên từng nền tảng (nếu bật auto_upload)
@@ -355,6 +392,7 @@ def run_pipeline(
     limit: int | None = None,
     script_style: str | None = None,
     target_platforms: list[str] | None = None,
+    send_telegram: bool = False,
     progress_callback: Callable[[int, str], None] | None = None,
 ) -> list[Path]:
     """Thực thi một lượt tự động quét RSS từ Bước 1 đến Bước 5."""
@@ -387,6 +425,7 @@ def run_pipeline(
         force_no_upload=force_no_upload,
         script_style=script_style,
         target_platforms=target_platforms,
+        send_telegram=send_telegram,
         progress_callback=progress_callback,
     )
     logger.info("KẾT THÚC PHIÊN LÀM VIỆC. Đã tạo %d video.", len(created))
@@ -400,6 +439,7 @@ def run_url_pipeline(
     ignore_history: bool = True,
     script_style: str | None = "viral",
     target_platforms: list[str] | None = None,
+    send_telegram: bool = False,
     progress_callback: Callable[[int, str], None] | None = None,
 ) -> list[Path]:
     """Tạo video hot trực tiếp từ 1 hoặc nhiều link bài báo do người dùng cung cấp."""
@@ -443,13 +483,18 @@ def run_url_pipeline(
         force_no_upload=force_no_upload,
         script_style=script_style,
         target_platforms=target_platforms,
+        send_telegram=send_telegram,
         progress_callback=progress_callback,
     )
     logger.info("HOÀN TẤT TẠO VIDEO TỪ LINK. Tổng số video: %d", len(created))
     return created
 
 
-def start_scheduler(config: dict[str, Any], force_no_upload: bool = False) -> None:
+def start_scheduler(
+    config: dict[str, Any],
+    force_no_upload: bool = False,
+    send_telegram: bool = False,
+) -> None:
     """Khởi chạy bộ hẹn giờ APScheduler theo các khung giờ trong config.json."""
     logger = logging.getLogger("scheduler")
     tz_name = config.get("general", {}).get("timezone", "Asia/Ho_Chi_Minh")
@@ -473,7 +518,11 @@ def start_scheduler(config: dict[str, Any], force_no_upload: bool = False) -> No
         scheduler.add_job(
             run_pipeline,
             trigger=trigger,
-            kwargs={"config": config, "force_no_upload": force_no_upload},
+            kwargs={
+                "config": config,
+                "force_no_upload": force_no_upload,
+                "send_telegram": send_telegram,
+            },
             id=f"news_video_{hour:02d}_{minute:02d}",
             max_instances=1,
             coalesce=True,
@@ -527,6 +576,11 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Nền tảng cần xuất video riêng (mặc định: cả tiktok và facebook).",
     )
+    parser.add_argument(
+        "--telegram",
+        action="store_true",
+        help="Tự động gửi video và caption/chủ đề/bình luận ghim về Telegram sau khi dựng.",
+    )
     return parser.parse_args()
 
 
@@ -543,6 +597,7 @@ def main() -> None:
             force_no_upload=args.no_upload,
             script_style=args.style or "viral",
             target_platforms=args.platforms,
+            send_telegram=args.telegram,
         )
     elif args.now:
         run_pipeline(
@@ -550,9 +605,14 @@ def main() -> None:
             force_no_upload=args.no_upload,
             script_style=args.style,
             target_platforms=args.platforms,
+            send_telegram=args.telegram,
         )
     else:
-        start_scheduler(config, force_no_upload=args.no_upload)
+        start_scheduler(
+            config,
+            force_no_upload=args.no_upload,
+            send_telegram=args.telegram,
+        )
 
 
 if __name__ == "__main__":

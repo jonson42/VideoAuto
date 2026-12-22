@@ -254,8 +254,9 @@ class TTSAndVideoBuilder:
             "C:/Windows/Fonts/segoeuib.ttf",
             "C:/Windows/Fonts/tahomabd.ttf",
             "C:/Windows/Fonts/arial.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
             "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+            "/usr/share/fonts/opentype/noto/NotoSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
             "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
         ]
         for path_str in candidates:

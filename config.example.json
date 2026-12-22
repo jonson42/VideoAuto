@@ -89,6 +89,11 @@
   "schedule": {
     "schedule_times": ["07:30", "12:00", "19:30"]
   },
+  "telegram": {
+    "enabled": false,
+    "bot_token": "YOUR_TELEGRAM_BOT_TOKEN_HERE",
+    "chat_id": "YOUR_TELEGRAM_CHAT_ID_HERE"
+  },
   "upload": {
     "auto_upload": false,
     "platforms": {
