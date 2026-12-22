@@ -35,11 +35,12 @@ SYSTEM_PROMPT = """Bạn là biên tập viên bản tin ngắn & chuyên gia t�
 Nhiệm vụ: Chuyển bài báo thành một kịch bản đọc bản tin ngắn hấp dẫn, chính xác, không bịa đặt thông tin, đồng thời tối ưu hóa phân loại CHỦ ĐỀ (Topic) và TƯƠNG TÁC bình luận.
 
 Quy tắc bắt buộc:
-1. Độ dài phần kịch bản đọc (spoken_script): {word_count} từ (tương đương ~40-50 giây đọc).
-2. Cấu trúc kịch bản đọc:
-   - Câu mở đầu (Hook): 1 câu cực kỳ thu hút trong 3 giây đầu, nêu rõ CHỦ ĐỀ và điểm nóng nhất để thuật toán nhận diện ngay chủ đề từ âm thanh.
-   - Phần thân: 2-3 câu ngắn gọn, súc tích truyền tải đúng số liệu, bối cảnh và sự kiện chính.
-   - Câu kết (Outro): 1 câu chốt ấn tượng kèm 1 câu hỏi mở cụ thể liên quan trực tiếp đến vấn đề trong bài để kích thích người xem bình luận tranh luận.
+1. Độ dài phần kịch bản đọc (spoken_script): BẮT BUỘC nằm trong khoảng {word_count} từ tiếng Việt (tương đương đúng 35-40 giây đọc ở tốc độ bản tin chuẩn ~4.5 từ/giây). KHÔNG được viết quá ngắn dưới 150 từ và KHÔNG vượt quá 190 từ.
+2. Cấu trúc kịch bản đọc đầy đặn 4 phần (tổng {word_count} từ):
+   - Câu mở đầu (Hook, ~20-25 từ): 1-2 câu cực kỳ thu hút trong 3 giây đầu, nêu rõ CHỦ ĐỀ và điểm nóng nhất để giữ chân người xem và giúp thuật toán nhận diện chủ đề từ âm thanh.
+   - Diễn biến & chi tiết chính (~65-75 từ): 2-3 câu trình bày rõ bối cảnh, thời gian, địa điểm, nhân vật, nguyên nhân và các con số cụ thể từ bài báo.
+   - Tác động & góc nhìn mở rộng (~45-55 từ): 2 câu nêu hệ quả thực tế, phản ứng của cơ quan chức năng/cộng đồng hoặc ý nghĩa đáng chú ý liên quan đến đời sống người xem.
+   - Câu kết (Outro, ~20-25 từ): 1 câu chốt ấn tượng kèm 1 câu hỏi mở cụ thể liên quan trực tiếp đến sự kiện để kích thích người xem bình luận tranh luận.
 3. Văn phong nói tiếng Việt tự nhiên, dễ nghe, ngắt câu rõ ràng bằng dấu phẩy và dấu chấm.
 4. TUYỆT ĐỐI KHÔNG dùng markdown (*, **, #), KHÔNG dùng emoji, KHÔNG viết ký hiệu gạch đầu dòng trong `spoken_script`.
 5. `headline`: Tiêu đề hiển thị đầu video, thật ngắn gọn (tối đa 10 từ) để không che khung hình.
@@ -88,8 +89,9 @@ class NewsSummarizer:
 
         self.provider: str = str(self.ai_cfg.get("provider", "gemini")).lower().strip()
         self.target_word_count: str = str(
-            self.ai_cfg.get("target_word_count", "100-140")
+            self.ai_cfg.get("target_word_count", "160-180")
         )
+        self.min_words, self.max_words = self._parse_word_bounds(self.target_word_count)
         self.temperature: float = float(self.ai_cfg.get("temperature", 0.7))
         self.script_style: str = str(self.ai_cfg.get("script_style", "viral")).lower().strip()
         self.default_hashtags: list[str] = list(
@@ -106,6 +108,17 @@ class NewsSummarizer:
             "openai_api_key", ""
         )
         self.openai_model = self.ai_cfg.get("openai_model", "gpt-4o-mini")
+
+    @staticmethod
+    def _parse_word_bounds(word_count_spec: str) -> tuple[int, int]:
+        """Đọc khoảng từ mục tiêu (VD: '160-180') thành ngưỡng kiểm tra (min, max)."""
+        nums = [int(x) for x in re.findall(r"\d+", str(word_count_spec))]
+        if len(nums) >= 2:
+            lo, hi = min(nums[0], nums[1]), max(nums[0], nums[1])
+            return max(80, lo - 12), hi + 20
+        if len(nums) == 1:
+            return max(80, nums[0] - 20), nums[0] + 25
+        return 148, 200
 
     @staticmethod
     def _sanitize_spoken_text(text: str) -> str:
@@ -245,6 +258,10 @@ class NewsSummarizer:
             providers_to_try.append(backup_provider)
 
         last_error: Exception | None = None
+        best_fallback_script: NewsScript | None = None
+        best_fallback_gap = 10_000
+        target_mid = (self.min_words + self.max_words) // 2
+
         for p_idx, active_provider in enumerate(providers_to_try):
             if p_idx > 0:
                 logger.warning(
@@ -252,6 +269,7 @@ class NewsSummarizer:
                     providers_to_try[0],
                     active_provider,
                 )
+            length_feedback = ""
             for attempt in range(1, max_retries + 1):
                 try:
                     logger.info(
@@ -260,17 +278,23 @@ class NewsSummarizer:
                         attempt,
                         max_retries,
                     )
+                    attempt_prompt = (
+                        f"{user_prompt}\n\n{length_feedback}"
+                        if length_feedback
+                        else user_prompt
+                    )
                     raw_output = self._call_provider(
-                        active_provider, system_prompt, user_prompt
+                        active_provider, system_prompt, attempt_prompt
                     )
 
                     data = self._extract_json(raw_output)
                     spoken_script = self._sanitize_spoken_text(
                         str(data.get("spoken_script", ""))
                     )
-                    if len(spoken_script.split()) < 30:
+                    word_len = len(spoken_script.split())
+                    if word_len < 30:
                         raise ValueError(
-                            f"Kịch bản AI tạo ra quá ngắn ({len(spoken_script.split())} từ)."
+                            f"Kịch bản AI tạo ra quá ngắn ({word_len} từ)."
                         )
 
                     headline = str(data.get("headline") or article.title).strip()
@@ -315,10 +339,43 @@ class NewsSummarizer:
                         facebook_topics=facebook_topics,
                         pinned_comment=pinned_comment,
                     )
+
+                    # Kiểm tra độ dài kịch bản để đạt thời lượng video mục tiêu 35-40s
+                    gap = abs(word_len - target_mid)
+                    if gap < best_fallback_gap:
+                        best_fallback_gap = gap
+                        best_fallback_script = script
+
+                    if word_len < self.min_words and attempt < max_retries:
+                        logger.warning(
+                            "Kịch bản chỉ dài %d từ (cần tối thiểu %d từ cho video 35-40s) -> yêu cầu AI mở rộng thêm chi tiết...",
+                            word_len,
+                            self.min_words,
+                        )
+                        length_feedback = (
+                            f"CHÚ Ý QUAN TRỌNG: Bản nháp trước chỉ có {word_len} từ (quá ngắn, chỉ đọc khoảng {word_len / 4.5:.0f} giây). "
+                            f"Hãy viết lại đầy đủ và chi tiết hơn, ĐẠT ĐÚNG {self.target_word_count} từ "
+                            "(bổ sung thêm bối cảnh, số liệu, diễn biến và hệ quả từ bài báo) để video dài trọn 35-40 giây!"
+                        )
+                        continue
+
+                    if word_len > self.max_words and attempt < max_retries:
+                        logger.warning(
+                            "Kịch bản hơi dài (%d từ > %d từ) -> yêu cầu AI cô đọng về 35-40s...",
+                            word_len,
+                            self.max_words,
+                        )
+                        length_feedback = (
+                            f"CHÚ Ý QUAN TRỌNG: Bản nháp trước dài {word_len} từ (hơi dài hơn 40 giây). "
+                            f"Hãy cô đọng lại ĐÚNG trong khoảng {self.target_word_count} từ để video dài gọn 35-40 giây!"
+                        )
+                        continue
+
                     logger.info(
-                        "Đã tạo kịch bản [%s] (%d từ) | Chủ đề: %s | Headline: %s",
+                        "Đã tạo kịch bản [%s] (%d từ, ~%.0fs) | Chủ đề: %s | Headline: %s",
                         active_provider.upper(),
-                        len(script.spoken_script.split()),
+                        word_len,
+                        word_len / 4.5,
                         script.topic,
                         script.headline,
                     )
@@ -335,6 +392,15 @@ class NewsSummarizer:
                     )
                     if attempt < max_retries:
                         time.sleep(2 * attempt)
+
+        if best_fallback_script is not None:
+            w_cnt = len(best_fallback_script.spoken_script.split())
+            logger.info(
+                "Dùng kịch bản gần mục tiêu nhất (%d từ, ~%.0fs).",
+                w_cnt,
+                w_cnt / 4.5,
+            )
+            return best_fallback_script
 
         raise RuntimeError(
             f"Không thể tạo kịch bản sau khi thử {', '.join(providers_to_try)}: {last_error}"
