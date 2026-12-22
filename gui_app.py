@@ -317,7 +317,7 @@ class StudioAPI:
             "tiktok": bool(platforms.get("tiktok", False)),
             "facebook": bool(platforms.get("facebook", False)),
             "schedule_times": ", ".join(
-                sched.get("schedule_times", ["07:30", "12:00", "19:30"])
+                sched.get("schedule_times", ["07:00", "11:00", "14:00", "21:00"])
             ),
             "rss_text": "\n".join(rss_lines),
             "videos_per_run": int(general.get("videos_per_run", 1)),

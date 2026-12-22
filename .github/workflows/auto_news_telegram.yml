@@ -2,10 +2,11 @@ name: Auto News Video -> Telegram
 
 on:
   schedule:
-    # Khung gio Viet Nam (UTC+7): 07:30, 12:00, 19:30 hang ngay
-    - cron: "30 0 * * *"
-    - cron: "0 5 * * *"
-    - cron: "30 12 * * *"
+    # Khung gio Viet Nam (UTC+7): 07:00, 11:00, 14:00, 21:00 hang ngay
+    - cron: "0 0 * * *"
+    - cron: "0 4 * * *"
+    - cron: "0 7 * * *"
+    - cron: "0 14 * * *"
   workflow_dispatch:
     inputs:
       article_url:

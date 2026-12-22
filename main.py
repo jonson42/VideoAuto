@@ -501,7 +501,7 @@ def start_scheduler(
     tz = ZoneInfo(tz_name)
 
     schedule_times: list[str] = config.get("schedule", {}).get(
-        "schedule_times", ["07:30", "12:00", "19:30"]
+        "schedule_times", ["07:00", "11:00", "14:00", "21:00"]
     )
     if not schedule_times:
         raise ValueError("Danh sách schedule.schedule_times trong config.json đang rỗng.")

@@ -87,7 +87,7 @@
     "bg_music_volume": 0.08
   },
   "schedule": {
-    "schedule_times": ["07:30", "12:00", "19:30"]
+    "schedule_times": ["07:00", "11:00", "14:00", "21:00"]
   },
   "telegram": {
     "enabled": false,
