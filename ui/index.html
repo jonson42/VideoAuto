@@ -1798,6 +1798,23 @@
               </div>
             </div>
             <div class="form-row">
+              <label>Video kết (Outro):</label>
+              <div style="display:flex; gap:10px; align-items:center; width:100%;">
+                <label class="cyber-check" style="white-space:nowrap;">
+                  <input type="checkbox" id="cfgOutroEnabled" checked />
+                  <span>Ghép bản quyền</span>
+                </label>
+                <select id="cfgOutroMode" class="cyber-select" style="flex:1;">
+                  <option value="blur_bg">blur_bg (giữ trọn khung 16:9)</option>
+                  <option value="cover">cover (tràn khung dọc)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label>File video kết:</label>
+              <input type="text" id="cfgOutroPath" class="cyber-input" placeholder="data/video_ended.mp4" />
+            </div>
+            <div class="form-row">
               <label></label>
               <label class="cyber-check">
                 <input type="checkbox" id="showKeysCheck" onchange="toggleShowKeys()" />
@@ -2107,6 +2124,9 @@
         document.getElementById("cfgFbFooter").value = cfg.facebook_footer || "Theo dõi Page để cập nhật tin nóng mỗi ngày";
         document.getElementById("cfgEnableLogo").checked = cfg.enable_logo !== false;
         document.getElementById("cfgLogoPos").value = cfg.logo_position || "top_right";
+        document.getElementById("cfgOutroEnabled").checked = cfg.outro_enabled !== false;
+        document.getElementById("cfgOutroMode").value = cfg.outro_mode || "blur_bg";
+        document.getElementById("cfgOutroPath").value = cfg.outro_video_path || "data/video_ended.mp4";
         const plats = Array.isArray(cfg.export_platforms) ? cfg.export_platforms : ["tiktok", "facebook"];
         document.getElementById("exportTiktokCheck").checked = plats.includes("tiktok");
         document.getElementById("exportFacebookCheck").checked = plats.includes("facebook");
@@ -2152,6 +2172,9 @@
         facebook_footer: document.getElementById("cfgFbFooter").value.trim(),
         enable_logo: document.getElementById("cfgEnableLogo").checked,
         logo_position: document.getElementById("cfgLogoPos").value,
+        outro_enabled: document.getElementById("cfgOutroEnabled").checked,
+        outro_mode: document.getElementById("cfgOutroMode").value,
+        outro_video_path: document.getElementById("cfgOutroPath").value.trim() || "data/video_ended.mp4",
         export_platforms: getSelectedPlatforms(),
         auto_upload: document.getElementById("cfgAutoUpload").checked,
         tiktok: document.getElementById("cfgTiktok").checked,

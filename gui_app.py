@@ -303,6 +303,9 @@ class StudioAPI:
             "header_badge": video.get("header_badge", "TIN NÓNG 24H"),
             "enable_logo": bool(video.get("enable_logo", True)),
             "logo_position": video.get("logo_position", "top_right"),
+            "outro_enabled": bool(video.get("outro_enabled", True)),
+            "outro_video_path": video.get("outro_video_path", "data/video_ended.mp4"),
+            "outro_mode": video.get("outro_mode", "blur_bg"),
             "export_platforms": video.get("export_platforms", ["tiktok", "facebook"]),
             "facebook_format": video.get("facebook_format", "reel"),
             "facebook_bg_mode": video.get("facebook_bg_mode", "cover"),
@@ -372,6 +375,18 @@ class StudioAPI:
                 self.config["video"]["logo_position"] = (
                     str(payload.get("logo_position", "top_right")).strip().lower()
                     or "top_right"
+                )
+            if "outro_enabled" in payload:
+                self.config["video"]["outro_enabled"] = bool(payload.get("outro_enabled"))
+            if "outro_video_path" in payload:
+                self.config["video"]["outro_video_path"] = (
+                    str(payload.get("outro_video_path", "data/video_ended.mp4")).strip()
+                    or "data/video_ended.mp4"
+                )
+            if "outro_mode" in payload:
+                self.config["video"]["outro_mode"] = (
+                    str(payload.get("outro_mode", "blur_bg")).strip().lower()
+                    or "blur_bg"
                 )
             self.config["video"]["facebook_format"] = (
                 str(payload.get("facebook_format", "reel")).strip().lower() or "reel"

@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
 import logging
 import math
 import os
 import re
+import shutil
+import subprocess
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -204,6 +207,37 @@ class TTSAndVideoBuilder:
         self.bg_music_path: str = self.video_cfg.get("bg_music_path", "")
         self.bg_music_volume: float = float(
             self.video_cfg.get("bg_music_volume", 0.08)
+        )
+        # Video kết (Outro bản quyền riêng)
+        self.outro_enabled: bool = bool(self.video_cfg.get("outro_enabled", True))
+        self.outro_video_path: str = str(
+            self.video_cfg.get("outro_video_path", "data/video_ended.mp4")
+        ).strip()
+        self.outro_mode: str = (
+            str(self.video_cfg.get("outro_mode", "blur_bg")).lower().strip()
+            or "blur_bg"
+        )
+        try:
+            self.outro_max_duration: float = max(
+                0.0, float(self.video_cfg.get("outro_max_duration", 0) or 0)
+            )
+        except (TypeError, ValueError):
+            self.outro_max_duration = 0.0
+        try:
+            self.outro_transition: float = max(
+                0.0, min(1.5, float(self.video_cfg.get("outro_transition", 0.5)))
+            )
+        except (TypeError, ValueError):
+            self.outro_transition = 0.5
+        try:
+            self.outro_volume: float = max(
+                0.0, min(2.0, float(self.video_cfg.get("outro_volume", 1.0)))
+            )
+        except (TypeError, ValueError):
+            self.outro_volume = 1.0
+        self.outro_label: str = (
+            str(self.video_cfg.get("outro_label", "TIN NÓNG 2026  •  BẢN QUYỀN")).strip()
+            or "TIN NÓNG 2026  •  BẢN QUYỀN"
         )
         self.font_path: str = self._resolve_font_path(
             self.video_cfg.get("font_path", "")
@@ -1058,6 +1092,367 @@ class TTSAndVideoBuilder:
             wf.writeframes(pcm.tobytes())
         return out_wav
 
+    # =========================================================================
+    # GHÉP VIDEO KẾT (OUTRO BẢN QUYỀN RIÊNG) BẰNG FFMPEG
+    # =========================================================================
+
+    @staticmethod
+    def _resolve_ffmpeg_exe() -> str:
+        found = shutil.which("ffmpeg")
+        if found:
+            return found
+        try:
+            import imageio_ffmpeg
+
+            return imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception as exc:
+            raise RuntimeError("Không tìm thấy ffmpeg để ghép video kết.") from exc
+
+    @staticmethod
+    def _probe_media_info(media_path: Path) -> dict[str, Any]:
+        """Đọc thông số duration, kích thước và trạng thái audio của file MP4."""
+        info: dict[str, Any] = {
+            "duration": 0.0,
+            "width": 0,
+            "height": 0,
+            "has_audio": False,
+        }
+        ffprobe_exe = shutil.which("ffprobe")
+        if not ffprobe_exe:
+            return info
+        try:
+            proc = subprocess.run(
+                [
+                    ffprobe_exe,
+                    "-v",
+                    "error",
+                    "-show_format",
+                    "-show_streams",
+                    "-of",
+                    "json",
+                    str(media_path),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=20,
+            )
+            if proc.returncode != 0 or not proc.stdout:
+                return info
+            data = json.loads(proc.stdout)
+            info["duration"] = float(data.get("format", {}).get("duration") or 0.0)
+            for stream in data.get("streams", []):
+                ctype = stream.get("codec_type")
+                if ctype == "video" and not info["width"]:
+                    info["width"] = int(stream.get("width") or 0)
+                    info["height"] = int(stream.get("height") or 0)
+                elif ctype == "audio":
+                    info["has_audio"] = True
+        except Exception as exc:
+            logger.debug("Không đọc được ffprobe cho %s: %s", media_path, exc)
+        return info
+
+    def _render_outro_overlay(
+        self,
+        profile: VideoProfile,
+        fg_w: int,
+        fg_h: int,
+        out_png: Path,
+    ) -> Path:
+        """Tạo lớp phủ thương hiệu riêng (khung viền, nhãn bản quyền, logo cánh cụt, CTA)."""
+        w, h = profile.width, profile.height
+        canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(canvas)
+
+        fg_x = (w - fg_w) // 2
+        fg_y = (h - fg_h) // 2
+        fg_bot = fg_y + fg_h
+
+        accent_primary = (
+            (236, 42, 92, 240) if profile.platform == "tiktok" else (24, 119, 242, 240)
+        )
+        accent_line = (
+            (250, 204, 21, 225) if profile.platform == "tiktok" else (56, 189, 248, 225)
+        )
+        cta_text = (
+            "Nhấn Theo Dõi & Bình Luận để cập nhật tin nóng!"
+            if profile.platform == "tiktok"
+            else "Theo dõi Page để không bỏ lỡ bản tin mới nhất!"
+        )
+
+        # 1. Đường viền sáng mỏng ôm cạnh trên/dưới khung video kết (giống khung studio)
+        if self.outro_mode != "cover" and fg_h < h - 40:
+            draw.rectangle([0, max(0, fg_y - 5), w, fg_y], fill=accent_line)
+            draw.rectangle([0, fg_bot, w, min(h, fg_bot + 5)], fill=accent_line)
+
+        # 2. Nhãn bản quyền phía trên video kết
+        badge_font = self._load_font(34 if h >= 1600 else 30)
+        b_box = draw.textbbox((0, 0), self.outro_label, font=badge_font)
+        bw = b_box[2] - b_box[0]
+        bh = b_box[3] - b_box[1]
+        pad_x, pad_y = 34, 16
+        pill_w = min(w - 90, bw + pad_x * 2)
+        pill_h = bh + pad_y * 2
+        pill_x = (w - pill_w) // 2
+        if self.outro_mode != "cover" and fg_y > pill_h + 70:
+            pill_y = fg_y - pill_h - 46
+        else:
+            pill_y = 110
+        draw.rounded_rectangle(
+            [pill_x, pill_y, pill_x + pill_w, pill_y + pill_h],
+            radius=pill_h // 2,
+            fill=accent_primary,
+            outline=(255, 255, 255, 195),
+            width=2,
+        )
+        draw.text(
+            (pill_x + (pill_w - bw) // 2 - b_box[0], pill_y + pad_y - b_box[1]),
+            self.outro_label,
+            font=badge_font,
+            fill=(255, 255, 255, 255),
+        )
+
+        # 3. Logo chim cánh cụt độc quyền ở trên giữa (và che góc watermark nhỏ nếu blur_bg)
+        if self.enable_logo:
+            top_logo_size = 160 if h >= 1600 else 128
+            top_logo = self._load_brand_logo(top_logo_size)
+            if top_logo is not None and self.outro_mode != "cover" and pill_y > top_logo_size + 60:
+                lx = (w - top_logo.width) // 2
+                ly = pill_y - top_logo.height - 28
+                canvas.alpha_composite(top_logo, (lx, ly))
+
+            # Huy hiệu cánh cụt nhỏ đặt gọn góc dưới phải khung video để đồng bộ bản quyền
+            if self.outro_mode != "cover":
+                corner_size = 112 if w >= 1000 else 86
+                corner_logo = self._load_brand_logo(corner_size)
+                if corner_logo is not None:
+                    cx = fg_x + fg_w - corner_logo.width - 28
+                    cy = fg_bot - corner_logo.height - 26
+                    canvas.alpha_composite(corner_logo, (cx, cy))
+
+        # 4. Nút CTA phía dưới video kết + dòng bản quyền nhỏ
+        if self.outro_mode != "cover" and (h - fg_bot) > 170:
+            cta_font = self._load_font(30 if h >= 1600 else 26)
+            c_box = draw.textbbox((0, 0), cta_text, font=cta_font)
+            cw = c_box[2] - c_box[0]
+            ch = c_box[3] - c_box[1]
+            c_pad_x, c_pad_y = 34, 15
+            c_pill_w = min(w - 84, cw + c_pad_x * 2)
+            c_pill_h = ch + c_pad_y * 2
+            cx0 = (w - c_pill_w) // 2
+            cy0 = fg_bot + 52
+            draw.rounded_rectangle(
+                [cx0, cy0, cx0 + c_pill_w, cy0 + c_pill_h],
+                radius=c_pill_h // 2,
+                fill=(10, 18, 42, 225),
+                outline=accent_line,
+                width=2,
+            )
+            draw.text(
+                (cx0 + (c_pill_w - cw) // 2 - c_box[0], cy0 + c_pad_y - c_box[1]),
+                cta_text,
+                font=cta_font,
+                fill=(255, 255, 255, 255),
+            )
+
+            copy_text = "© Tin Nóng 2026  •  Bản quyền nội dung"
+            copy_font = self._load_font(24)
+            cp_box = draw.textbbox((0, 0), copy_text, font=copy_font)
+            cpw = cp_box[2] - cp_box[0]
+            cp_y = min(h - 90, cy0 + c_pill_h + 26)
+            draw.text(
+                ((w - cpw) // 2 - cp_box[0], cp_y),
+                copy_text,
+                font=copy_font,
+                fill=(226, 232, 240, 210),
+                stroke_width=2,
+                stroke_fill=(0, 0, 0, 180),
+            )
+
+        out_png.parent.mkdir(parents=True, exist_ok=True)
+        canvas.save(out_png)
+        return out_png
+
+    def _resolve_outro_path(self) -> Path | None:
+        if not self.outro_enabled or not self.outro_video_path:
+            return None
+        candidate = Path(self.outro_video_path)
+        if not candidate.is_file():
+            # Thử tìm theo thư mục chứa module nếu chạy từ cwd khác
+            alt = Path(__file__).resolve().parent / self.outro_video_path
+            if alt.is_file():
+                candidate = alt
+            else:
+                logger.warning(
+                    "Không tìm thấy video kết (outro) tại '%s' -> bỏ qua ghép outro.",
+                    self.outro_video_path,
+                )
+                return None
+        return candidate
+
+    def _append_outro_ffmpeg(
+        self,
+        main_video_path: Path,
+        profile: VideoProfile,
+        work_dir: Path,
+        main_duration_hint: float,
+    ) -> float:
+        """Ghép video kết (data/video_ended.mp4) vào cuối video chính với hiệu ứng crossfade."""
+        outro_path = self._resolve_outro_path()
+        if outro_path is None:
+            return main_duration_hint
+
+        ffmpeg_exe = self._resolve_ffmpeg_exe()
+        main_info = self._probe_media_info(main_video_path)
+        outro_info = self._probe_media_info(outro_path)
+
+        main_dur = main_info["duration"] or main_duration_hint
+        raw_outro_dur = outro_info["duration"] or 10.0
+        outro_dur = (
+            min(raw_outro_dur, self.outro_max_duration)
+            if self.outro_max_duration > 0
+            else raw_outro_dur
+        )
+        if outro_dur <= 0.3 or main_dur <= 0.3:
+            return main_duration_hint
+
+        w, h = profile.width, profile.height
+        fps = self.fps
+        src_w = outro_info["width"] or 1280
+        src_h = outro_info["height"] or 720
+        if self.outro_mode == "cover":
+            fg_w, fg_h = w, h
+        else:
+            scale = min(w / max(src_w, 1), h / max(src_h, 1))
+            fg_w = max(2, (int(round(src_w * scale)) // 2) * 2)
+            fg_h = max(2, (int(round(src_h * scale)) // 2) * 2)
+
+        overlay_png = work_dir / f"outro_overlay_{profile.platform}_{w}x{h}.png"
+        self._render_outro_overlay(profile, fg_w, fg_h, overlay_png)
+
+        trans = min(self.outro_transition, main_dur * 0.25, outro_dur * 0.25)
+        offset = max(0.0, main_dur - trans)
+        merged_path = work_dir / f"{main_video_path.stem}_with_outro.mp4"
+
+        if self.outro_mode == "cover":
+            outro_video_chain = (
+                f"[1:v]scale={w}:{h}:force_original_aspect_ratio=increase,"
+                f"crop={w}:{h}[out_base];"
+                f"[out_base][2:v]overlay=0:0,fps={fps},format=yuv420p,setsar=1,settb=AVTB[ov]"
+            )
+        else:
+            outro_video_chain = (
+                f"[1:v]split=2[obg][ofg];"
+                f"[obg]scale={w}:{h}:force_original_aspect_ratio=increase,"
+                f"crop={w}:{h},gblur=sigma=32,eq=brightness=-0.16:saturation=1.18[bg];"
+                f"[ofg]scale={fg_w}:{fg_h}:flags=lanczos[fg];"
+                f"[bg][fg]overlay=(W-w)/2:(H-h)/2[comp];"
+                f"[comp][2:v]overlay=0:0,fps={fps},format=yuv420p,setsar=1,settb=AVTB[ov]"
+            )
+
+        if outro_info["has_audio"]:
+            outro_audio_chain = (
+                f"[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                f"volume={self.outro_volume:.2f}[oa]"
+            )
+        else:
+            outro_audio_chain = (
+                f"anullsrc=r=48000:cl=stereo,atrim=0:{outro_dur:.3f},asetpts=PTS-STARTPTS[oa]"
+            )
+
+        main_video_chain = (
+            f"[0:v]scale={w}:{h},fps={fps},format=yuv420p,setsar=1,settb=AVTB[mv]"
+        )
+        main_audio_chain = (
+            "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[ma]"
+        )
+
+        if trans > 0.05:
+            concat_chain = (
+                f"[mv][ov]xfade=transition=fade:duration={trans:.3f}:offset={offset:.3f}[vout];"
+                f"[ma][oa]acrossfade=d={trans:.3f}:c1=tri:c2=tri[aout]"
+            )
+            final_dur = main_dur + outro_dur - trans
+        else:
+            concat_chain = "[mv][ma][ov][oa]concat=n=2:v=1:a=1[vout][aout]"
+            final_dur = main_dur + outro_dur
+
+        filter_complex = ";".join(
+            [main_video_chain, main_audio_chain, outro_video_chain, outro_audio_chain, concat_chain]
+        )
+
+        cmd: list[str] = [ffmpeg_exe, "-y", "-i", str(main_video_path)]
+        if self.outro_max_duration > 0 and self.outro_max_duration < raw_outro_dur:
+            cmd += ["-t", f"{outro_dur:.3f}"]
+        cmd += [
+            "-i",
+            str(outro_path),
+            "-loop",
+            "1",
+            "-t",
+            f"{outro_dur:.3f}",
+            "-i",
+            str(overlay_png),
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "[vout]",
+            "-map",
+            "[aout]",
+            "-c:v",
+            "libx264",
+            "-b:v",
+            self.video_bitrate,
+            "-profile:v",
+            "high",
+            "-level",
+            "4.1",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            str(merged_path),
+        ]
+
+        logger.info(
+            "Đang ghép video kết [%s] (%s, %.1fs, mode=%s) -> %s",
+            profile.platform.upper(),
+            outro_path.name,
+            outro_dur,
+            self.outro_mode,
+            main_video_path.name,
+        )
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300,
+        )
+        if proc.returncode != 0 or not merged_path.is_file() or merged_path.stat().st_size == 0:
+            raise RuntimeError(
+                f"FFmpeg ghép outro thất bại (code {proc.returncode}): {proc.stderr[-400:]}"
+            )
+
+        shutil.move(str(merged_path), str(main_video_path))
+        try:
+            overlay_png.unlink(missing_ok=True)
+        except OSError:
+            pass
+        logger.info(
+            "Đã ghép video kết thành công [%s] (tổng %.2fs) -> %s",
+            profile.platform.upper(),
+            final_dur,
+            main_video_path.name,
+        )
+        return final_dur
+
     def _render_variant(
         self,
         slug: str,
@@ -1209,6 +1604,29 @@ class TTSAndVideoBuilder:
                 ],
                 logger=None,
             )
+
+            # Đóng clip MoviePy trước khi FFmpeg ghép video kết (giải phóng khóa file trên Windows)
+            for clip in clips_to_close:
+                try:
+                    clip.close()
+                except Exception:
+                    pass
+            clips_to_close.clear()
+
+            if self.outro_enabled:
+                try:
+                    total_duration = self._append_outro_ffmpeg(
+                        main_video_path=video_path,
+                        profile=profile,
+                        work_dir=audio_path.parent,
+                        main_duration_hint=total_duration,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Không thể ghép video kết [%s] (%s) -> giữ nguyên video chính.",
+                        profile.platform.upper(),
+                        exc,
+                    )
 
             logger.info("Xuất video HD [%s] thành công -> %s", profile.platform.upper(), video_path)
             return RenderResult(
