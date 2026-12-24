@@ -560,3 +560,66 @@ class NewsCrawler:
             len(article.image_paths),
         )
         return article
+
+    def download_custom_images(
+        self, image_inputs: list[str], dest_dir: Path
+    ) -> list[Path]:
+        """
+        Tải danh sách ảnh do người dùng truyền vào (giữ nguyên thứ tự).
+        Hỗ trợ cả đường link URL (http/https) và đường dẫn file ảnh trên máy.
+        """
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        saved_paths: list[Path] = []
+        seen: set[str] = set()
+
+        for idx, raw in enumerate(image_inputs, start=1):
+            item = str(raw).strip().strip('"').strip("'")
+            if not item or item in seen:
+                continue
+            seen.add(item)
+
+            try:
+                if item.startswith(("http://", "https://")):
+                    parsed = urlparse(item)
+                    headers = {
+                        "Referer": f"{parsed.scheme}://{parsed.netloc}/",
+                        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                    }
+                    resp = self.session.get(
+                        item, headers=headers, timeout=self.timeout
+                    )
+                    resp.raise_for_status()
+                    img_bytes = resp.content
+                else:
+                    local_path = Path(item)
+                    if not local_path.is_file():
+                        logger.warning("Không tìm thấy file ảnh cục bộ: %s", item)
+                        continue
+                    img_bytes = local_path.read_bytes()
+
+                with Image.open(BytesIO(img_bytes)) as img:
+                    width, height = img.size
+                    if width < 200 or height < 200:
+                        logger.warning(
+                            "Bỏ qua ảnh kích thước quá nhỏ (%dx%d): %s",
+                            width,
+                            height,
+                            item,
+                        )
+                        continue
+                    rgb_img = img.convert("RGB").copy()
+
+                out_path = dest_dir / f"custom_{len(saved_paths) + 1:02d}.jpg"
+                rgb_img.save(out_path, format="JPEG", quality=95, subsampling=0)
+                saved_paths.append(out_path)
+                logger.info(
+                    "Đã chuẩn bị ảnh #%d (%dx%d) -> %s",
+                    len(saved_paths),
+                    rgb_img.width,
+                    rgb_img.height,
+                    out_path.name,
+                )
+            except Exception as exc:
+                logger.warning("Không thể tải/đọc ảnh #%d (%s): %s", idx, item, exc)
+
+        return saved_paths

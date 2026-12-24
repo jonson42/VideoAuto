@@ -11,11 +11,15 @@ Cách chạy:
 from __future__ import annotations
 
 import argparse
+import copy
+import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import sys
+from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Callable
@@ -490,6 +494,259 @@ def run_url_pipeline(
     return created
 
 
+def _derive_headline_from_content(content: str, max_words: int = 12) -> str:
+    """Rút gọn câu/dòng đầu tiên của nội dung thành tiêu đề hiển thị trên video."""
+    first_line = next(
+        (ln.strip() for ln in content.splitlines() if ln.strip()),
+        content.strip(),
+    )
+    first_sentence = re.split(r"[.!?\n]", first_line, maxsplit=1)[0].strip()
+    words = first_sentence.split()
+    if not words:
+        return "Tin tức mới nhất"
+    if len(words) <= max_words:
+        return " ".join(words)
+    return " ".join(words[:max_words]).rstrip(",;:") + "..."
+
+
+def _sanitize_custom_spoken_text(text: str) -> str:
+    """Làm sạch nhẹ ký tự markdown/khoảng trắng thừa nhưng giữ nguyên lời đọc."""
+    cleaned = re.sub(r"[*_#`~>|]", "", text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
+def run_custom_content_pipeline(
+    config: dict[str, Any],
+    content: str,
+    image_urls: list[str],
+    title: str = "",
+    source: str = "Bản Tin",
+    use_ai: bool = False,
+    force_no_upload: bool = True,
+    script_style: str | None = "viral",
+    target_platforms: list[str] | None = None,
+    append_outro: bool = True,
+    outro_video_path: str = "data/video_ended.mp4",
+    progress_callback: Callable[[int, str], None] | None = None,
+) -> list[Path]:
+    """
+    Tạo video trực tiếp từ nội dung văn bản và danh sách link ảnh do người dùng truyền vào.
+    Mặc định ghép video kết (data/video_ended.mp4) vào cuối mỗi video xuất ra.
+    """
+    logger = logging.getLogger("pipeline")
+    clean_content = str(content or "").strip()
+    if not clean_content:
+        raise ValueError("Vui lòng nhập nội dung / kịch bản video.")
+
+    clean_images = [str(u).strip() for u in (image_urls or []) if str(u).strip()]
+    if not clean_images:
+        raise ValueError("Vui lòng nhập ít nhất 1 link ảnh.")
+
+    run_cfg = copy.deepcopy(config)
+    general_cfg = run_cfg.get("general", {})
+    video_cfg = run_cfg.setdefault("video", {})
+
+    # Đảm bảo ghép đuôi video kết (data/video_ended.mp4) khi bật append_outro
+    if append_outro:
+        configured_outro = str(outro_video_path or video_cfg.get("outro_video_path") or "data/video_ended.mp4").strip()
+        if not Path(configured_outro).is_file() and Path("data/video_ended.mp4").is_file():
+            configured_outro = "data/video_ended.mp4"
+        video_cfg["outro_enabled"] = True
+        video_cfg["outro_video_path"] = configured_outro
+    else:
+        video_cfg["outro_enabled"] = False
+
+    output_dir = Path(general_cfg.get("output_dir", "output"))
+    temp_dir = Path(general_cfg.get("temp_dir", "temp"))
+    db_path = Path(general_cfg.get("db_path", "data/history.db"))
+    cleanup_temp = bool(general_cfg.get("cleanup_temp", True))
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    raw_platforms = target_platforms or video_cfg.get(
+        "export_platforms", ["tiktok", "facebook"]
+    )
+    platforms = [
+        str(p).lower().strip()
+        for p in raw_platforms
+        if str(p).lower().strip() in ("tiktok", "facebook")
+    ]
+    platforms = list(dict.fromkeys(platforms)) or ["tiktok", "facebook"]
+
+    def notify(pct: int, msg: str) -> None:
+        if progress_callback:
+            try:
+                progress_callback(pct, msg)
+            except Exception:
+                pass
+
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    digest = hashlib.md5(
+        f"{clean_content[:200]}|{','.join(clean_images[:3])}|{ts}".encode("utf-8")
+    ).hexdigest()[:10]
+    slug = f"custom_{ts}_{digest}"
+    clean_source = str(source or "").strip() or "Bản Tin"
+    clean_title = str(title or "").strip() or _derive_headline_from_content(clean_content)
+
+    logger.info("=" * 65)
+    logger.info(
+        "BẮT ĐẦU TẠO VIDEO TỪ NỘI DUNG & %d ẢNH (%s | outro=%s)",
+        len(clean_images),
+        " + ".join(p.upper() for p in platforms),
+        video_cfg.get("outro_video_path") if append_outro else "OFF",
+    )
+    logger.info("=" * 65)
+
+    history_db = HistoryDB(db_path)
+    crawler = NewsCrawler(run_cfg, history_db)
+    article_temp_dir = temp_dir / slug
+    img_dir = article_temp_dir / "images"
+
+    created_videos: list[Path] = []
+    try:
+        notify(12, f"Đang tải & kiểm tra {len(clean_images)} ảnh truyền vào...")
+        downloaded_imgs = crawler.download_custom_images(clean_images, img_dir)
+        if not downloaded_imgs:
+            raise RuntimeError(
+                "Không tải được ảnh hợp lệ nào từ danh sách link ảnh đã nhập."
+            )
+
+        article = Article(
+            url=f"custom://{slug}",
+            source=clean_source,
+            title=clean_title,
+            summary=clean_content[:240],
+            content=clean_content,
+            published_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
+            slug=slug,
+            image_paths=downloaded_imgs,
+        )
+
+        if use_ai:
+            notify(28, "AI đang biên tập lại kịch bản & tạo SEO metadata...")
+            summarizer = NewsSummarizer(run_cfg)
+            script = summarizer.generate_script(article, style=script_style)
+            headline = str(title or "").strip() or script.headline
+            spoken_script = script.spoken_script
+            base_caption = script.caption
+            base_hashtags = script.hashtags
+            topic = script.topic
+            fb_topics = script.facebook_topics
+            pinned_comment = script.pinned_comment
+        else:
+            notify(28, "Đang chuẩn bị kịch bản nguyên văn để đọc...")
+            headline = clean_title
+            spoken_script = _sanitize_custom_spoken_text(clean_content)
+            if len(spoken_script) < 5:
+                raise ValueError("Nội dung lời đọc quá ngắn.")
+            first_para = clean_content.splitlines()[0].strip()
+            base_caption = first_para if len(first_para) <= 220 else first_para[:217] + "..."
+            base_hashtags = list(
+                run_cfg.get("upload", {}).get(
+                    "default_hashtags", ["#tintuc", "#thoisu", "#tin24h"]
+                )
+            )
+            topic = "Tin tức & Thời sự"
+            fb_topics = [topic]
+            pinned_comment = "Bạn nghĩ sao về thông tin này? Hãy để lại bình luận nhé!"
+
+        label_plats = " & ".join(p.capitalize() for p in platforms)
+        outro_note = " + ghép outro bản quyền" if append_outro else ""
+        notify(
+            48,
+            f"Đang tạo giọng đọc & dựng video ({label_plats}){outro_note}...",
+        )
+
+        builder = TTSAndVideoBuilder(run_cfg)
+        variant_results = builder.build_video_variants(
+            slug=slug,
+            headline=headline,
+            source=clean_source,
+            spoken_script=spoken_script,
+            image_paths=downloaded_imgs,
+            platforms=platforms,
+            topic=topic,
+        )
+
+        platform_videos: dict[str, Path] = {}
+        platform_captions: dict[str, tuple[str, list[str]]] = {}
+        for plat, render_res in variant_results.items():
+            plat_cap, plat_tags = _build_platform_caption_and_tags(
+                platform=plat,
+                caption=base_caption,
+                base_hashtags=base_hashtags,
+                source=clean_source,
+                topic=topic,
+            )
+            plat_title = _build_platform_title(
+                platform=plat,
+                headline=headline,
+                source=clean_source,
+            )
+            meta_path = save_video_metadata(
+                output_dir=output_dir,
+                slug=slug,
+                article_url=article.url,
+                source=clean_source,
+                headline=headline,
+                caption=plat_cap,
+                hashtags=plat_tags,
+                video_path=render_res.video_path,
+                srt_path=render_res.srt_path,
+                platform=plat,
+                resolution=render_res.resolution,
+                title=plat_title,
+                topic=topic,
+                facebook_topics=fb_topics,
+                pinned_comment=pinned_comment,
+            )
+            platform_videos[plat] = render_res.video_path
+            platform_captions[plat] = (plat_cap, plat_tags)
+            created_videos.append(render_res.video_path)
+            logger.info("Đã lưu metadata [%s] -> %s", plat.upper(), meta_path.name)
+
+        primary_video = next(iter(platform_videos.values()))
+
+        notify(90, "Kiểm tra đăng bài tự động...")
+        uploader = VideoUploader(run_cfg)
+        upload_results = uploader.upload_all(
+            video_path=primary_video,
+            caption=base_caption,
+            hashtags=base_hashtags,
+            force_no_upload=force_no_upload,
+            platform_videos=platform_videos,
+            platform_captions=platform_captions,
+        )
+        for platform_name, res in upload_results.items():
+            level = logging.INFO if res.success else logging.ERROR
+            logger.log(
+                level,
+                "Kết quả đăng [%s]: success=%s | %s",
+                platform_name,
+                res.success,
+                res.message,
+            )
+
+        history_db.mark_processed(
+            article=article,
+            status="done",
+            video_path=primary_video,
+        )
+        logger.info(
+            "HOÀN TẤT VIDEO TỪ NỘI DUNG & ẢNH (%d video): %s",
+            len(platform_videos),
+            ", ".join(p.name for p in platform_videos.values()),
+        )
+        notify(100, f"Hoàn tất {len(platform_videos)} video ({label_plats}){outro_note}!")
+        return created_videos
+    finally:
+        if cleanup_temp and article_temp_dir.exists():
+            try:
+                shutil.rmtree(article_temp_dir, ignore_errors=True)
+            except Exception:
+                pass
+
+
 def start_scheduler(
     config: dict[str, Any],
     force_no_upload: bool = False,
@@ -564,6 +821,37 @@ def parse_args() -> argparse.Namespace:
         help="Tạo video trực tiếp từ 1 hoặc nhiều đường link bài báo.",
     )
     parser.add_argument(
+        "--content",
+        default=None,
+        help="Nội dung văn bản / kịch bản truyền trực tiếp để tạo video.",
+    )
+    parser.add_argument(
+        "--images",
+        nargs="+",
+        default=None,
+        help="Danh sách link ảnh (hoặc đường dẫn file ảnh) dùng kèm --content.",
+    )
+    parser.add_argument(
+        "--title",
+        default="",
+        help="Tiêu đề hiển thị trên video khi dùng --content.",
+    )
+    parser.add_argument(
+        "--source",
+        default="Bản Tin",
+        help="Nhãn nguồn hiển thị trên video khi dùng --content.",
+    )
+    parser.add_argument(
+        "--use-ai",
+        action="store_true",
+        help="Dùng AI biên tập lại kịch bản & tạo SEO metadata khi dùng --content.",
+    )
+    parser.add_argument(
+        "--no-outro",
+        action="store_true",
+        help="Tắt ghép đuôi video kết data/video_ended.mp4 khi dùng --content.",
+    )
+    parser.add_argument(
         "--style",
         choices=["viral", "news", "story"],
         default=None,
@@ -590,7 +878,20 @@ def main() -> None:
     config = load_config(args.config)
     setup_logging(config.get("general", {}).get("log_dir", "logs"))
 
-    if args.url:
+    if args.content:
+        run_custom_content_pipeline(
+            config,
+            content=args.content,
+            image_urls=args.images or [],
+            title=args.title,
+            source=args.source,
+            use_ai=args.use_ai,
+            force_no_upload=args.no_upload,
+            script_style=args.style or "viral",
+            target_platforms=args.platforms,
+            append_outro=not args.no_outro,
+        )
+    elif args.url:
         run_url_pipeline(
             config,
             urls=args.url,

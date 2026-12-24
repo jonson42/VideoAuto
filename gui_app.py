@@ -31,7 +31,13 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 os.chdir(BASE_DIR)
 
-from main import load_config, run_pipeline, run_url_pipeline, setup_logging
+from main import (
+    load_config,
+    run_custom_content_pipeline,
+    run_pipeline,
+    run_url_pipeline,
+    setup_logging,
+)
 
 CONFIG_FILE = BASE_DIR / "config.json"
 UI_HTML_FILE = BASE_DIR / "ui" / "index.html"
@@ -524,6 +530,104 @@ class StudioAPI:
                     )
             except Exception as exc:
                 logging.getLogger("gui").exception("Lỗi tạo video từ link: %s", exc)
+                self._set_progress(0, f"Lỗi: {exc}")
+                self._push_toast(f"Lỗi: {exc}", "error")
+            finally:
+                with self.state_lock:
+                    self.is_running = False
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True}
+
+    def run_from_custom_content(self, payload: dict[str, Any]) -> dict[str, Any]:
+        with self.state_lock:
+            if self.is_running:
+                return {"ok": False, "message": "Hệ thống đang dựng video, vui lòng đợi."}
+
+        content = str(payload.get("content", "")).strip()
+        if not content:
+            return {"ok": False, "message": "Vui lòng nhập nội dung / kịch bản video!"}
+
+        image_urls = [
+            str(u).strip()
+            for u in (payload.get("image_urls") or [])
+            if str(u).strip()
+        ]
+        if not image_urls:
+            return {"ok": False, "message": "Vui lòng dán ít nhất 1 link ảnh!"}
+
+        use_ai = bool(payload.get("use_ai", False))
+        if use_ai:
+            ok, err = self._validate_api_key_ready()
+            if not ok:
+                return {"ok": False, "message": err, "switch_to": "settings"}
+
+        title = str(payload.get("title", "")).strip()
+        source = str(payload.get("source", "Bản Tin")).strip() or "Bản Tin"
+        style_code = str(payload.get("style", "viral"))
+        append_outro = bool(payload.get("append_outro", True))
+        force_no_upload = not bool(payload.get("auto_upload", False))
+        target_platforms = [
+            str(p).lower().strip()
+            for p in (payload.get("platforms") or ["tiktok", "facebook"])
+            if str(p).lower().strip() in ("tiktok", "facebook")
+        ]
+        if not target_platforms:
+            return {
+                "ok": False,
+                "message": "Hãy chọn ít nhất 1 nền tảng (TikTok hoặc Facebook)!",
+            }
+
+        with self.state_lock:
+            self.is_running = True
+        self._set_progress(
+            2,
+            f"Đang chuẩn bị tạo video từ nội dung & {len(image_urls)} ảnh ({' + '.join(p.upper() for p in target_platforms)})...",
+        )
+
+        def worker() -> None:
+            try:
+                cfg = load_config(CONFIG_FILE)
+                if not force_no_upload:
+                    cfg.setdefault("upload", {})["auto_upload"] = True
+                videos = run_custom_content_pipeline(
+                    config=cfg,
+                    content=content,
+                    image_urls=image_urls,
+                    title=title,
+                    source=source,
+                    use_ai=use_ai,
+                    force_no_upload=force_no_upload,
+                    script_style=style_code,
+                    target_platforms=target_platforms,
+                    append_outro=append_outro,
+                    outro_video_path=str(
+                        cfg.get("video", {}).get("outro_video_path", "data/video_ended.mp4")
+                    ),
+                    progress_callback=self._set_progress,
+                )
+                if videos:
+                    self._set_progress(
+                        100,
+                        f"Hoàn tất! Đã tạo {len(videos)} video từ nội dung & ảnh -> xem trong Video Đã Tạo.",
+                    )
+                    self._push_toast(
+                        f"Tạo thành công {len(videos)} video từ nội dung & ảnh!",
+                        "success",
+                        refresh_outputs=True,
+                    )
+                else:
+                    self._set_progress(
+                        100, "Không tạo được video nào. Hãy kiểm tra Nhật ký bên dưới."
+                    )
+                    self._push_toast(
+                        "Không tạo được video nào. Xem Nhật ký để biết chi tiết.",
+                        "warning",
+                    )
+            except Exception as exc:
+                logging.getLogger("gui").exception(
+                    "Lỗi tạo video từ nội dung & ảnh: %s", exc
+                )
                 self._set_progress(0, f"Lỗi: {exc}")
                 self._push_toast(f"Lỗi: {exc}", "error")
             finally:

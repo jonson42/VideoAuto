@@ -1401,6 +1401,10 @@
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
           <span>Tạo Video (Link / Tự Quét)</span>
         </button>
+        <button class="tab-pill" data-tab="custom" onclick="switchView('custom')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/><rect x="15" y="13" width="6" height="6" rx="1.2"/></svg>
+          <span>Nội Dung &amp; Ảnh</span>
+        </button>
         <button class="tab-pill" data-tab="output" onclick="switchView('output')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14"/></svg>
           <span>Video Đã Tạo (Output)</span>
@@ -1556,6 +1560,106 @@
             </button>
           </div>
           <div id="logConsole" class="log-console"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW: CUSTOM CONTENT & IMAGES ==================== -->
+      <section class="view-panel" id="view-custom">
+        <div class="top-grid" style="grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);">
+          <!-- Card Left: Content & Title -->
+          <div class="glass-card purple-edge" style="display:flex; flex-direction:column;">
+            <div class="card-header">
+              <div class="card-title">
+                <span style="color:#a78bfa">✍️</span>
+                <span>1. Nội Dung &amp; Tiêu Đề Video</span>
+              </div>
+              <span id="customWordCount" style="font-size:11px; color:#7dd3fc; font-weight:600;">0 từ (~0s)</span>
+            </div>
+            <div class="card-sub">Nhập sẵn nội dung kịch bản muốn đọc thành giọng nói &amp; tiêu đề hiển thị trên video.</div>
+            <div style="display:grid; grid-template-columns: 1fr 140px; gap:8px; margin-bottom:8px;">
+              <input type="text" id="customTitle" class="cyber-input" placeholder="Tiêu đề video (tùy chọn - bỏ trống tự lấy câu đầu)..." />
+              <input type="text" id="customSource" class="cyber-input" value="Bản Tin" placeholder="Nhãn nguồn" />
+            </div>
+            <textarea id="customContent" class="cyber-textarea" style="flex:1; min-height:112px; padding-left:12px; font-family:'Segoe UI',sans-serif; margin-bottom:10px;" placeholder="Dán hoặc nhập nội dung cần đọc thành video tại đây..." oninput="updateCustomWordCount()"></textarea>
+            <div class="opts-row" style="margin-bottom:0; margin-top:auto;">
+              <label class="cyber-check">
+                <input type="checkbox" id="customUseAiCheck" onchange="toggleCustomAiStyle()" />
+                <span>Dùng AI biên tập lại &amp; tạo SEO</span>
+              </label>
+              <select id="customStyleSelect" class="cyber-select" style="flex:1; min-width:170px;" disabled>
+                <option value="viral">Phong cách Viral / Giật tít</option>
+                <option value="news">Bản tin Thời sự 24H</option>
+                <option value="story">Kể chuyện cuốn hút</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Card Right: Image Links & Export -->
+          <div class="glass-card" style="display:flex; flex-direction:column;">
+            <div class="card-header">
+              <div class="card-title">
+                <span style="color:#38bdf8">🖼️</span>
+                <span>2. Link Ảnh &amp; Xuất Video</span>
+              </div>
+              <div class="mini-btns">
+                <button class="btn-ghost" onclick="pasteCustomImageClipboard()">Dán Link</button>
+                <button class="btn-ghost" onclick="clearCustomImages()">Xóa</button>
+              </div>
+            </div>
+            <div class="card-sub">Mỗi dòng 1 link ảnh (http/https) hoặc đường dẫn file ảnh trên máy. Giữ đúng thứ tự bạn dán.</div>
+            <textarea id="customImages" class="cyber-textarea" style="height:82px; padding-left:12px; margin-bottom:9px;" placeholder="https://example.com/anh-1.jpg&#10;https://example.com/anh-2.jpg"></textarea>
+            <div class="platform-bar" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <span style="color:#9fb2d9; font-weight:600;">Xuất:</span>
+                <label class="cyber-check">
+                  <input type="checkbox" id="customTiktokCheck" checked />
+                  <span>TikTok</span>
+                </label>
+                <label class="cyber-check">
+                  <input type="checkbox" id="customFacebookCheck" checked />
+                  <span>Facebook</span>
+                </label>
+              </div>
+              <label class="cyber-check">
+                <input type="checkbox" id="customAutoUploadCheck" />
+                <span>Tự đăng</span>
+              </label>
+            </div>
+            <label class="cyber-check" style="margin-bottom:10px; font-size:11.5px; color:#fde68a;">
+              <input type="checkbox" id="customOutroCheck" checked />
+              <span>Ghép đuôi bản quyền: <code>data\video_ended.mp4</code></span>
+            </label>
+            <button id="btnRunCustom" class="btn-hot-gradient" style="margin-top:auto;" onclick="runFromCustomContent()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
+              <span>TẠO VIDEO TỪ NỘI DUNG &amp; ẢNH</span>
+              <span style="font-size:15px;">🎬</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Custom Progress Banner -->
+        <div class="glass-card progress-card" style="padding:8px 14px;">
+          <div style="font-size:15px; font-weight:800; color:#6ee7b7; min-width:46px; text-align:center;" id="customPctText">0%</div>
+          <div class="progress-mid">
+            <div class="progress-status-row" style="margin-bottom:5px;">
+              <span id="customStatusText">Sẵn sàng. Nhập nội dung + dán link ảnh rồi bấm Tạo Video!</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="customProgressFill"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Custom Live Log Mirror -->
+        <div class="glass-card log-card">
+          <div class="card-header" style="margin-bottom:0;">
+            <div class="card-title" style="font-size:13px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+              <span>Nhật ký xử lý trực tiếp</span>
+            </div>
+            <button class="btn-ghost" onclick="clearLogs()">Xóa log</button>
+          </div>
+          <div id="customLogConsole" class="log-console"></div>
         </div>
       </section>
 
@@ -1975,6 +2079,8 @@
       isBusy = !!state.is_running;
       document.getElementById("btnRunUrl").disabled = isBusy;
       document.getElementById("btnRunRss").disabled = isBusy;
+      const btnCustom = document.getElementById("btnRunCustom");
+      if (btnCustom) btnCustom.disabled = isBusy;
       const sbDot = document.getElementById("sbDot");
       const sbStatus = document.getElementById("sbStatus");
       if (isBusy) {
@@ -1995,6 +2101,12 @@
         RING_CIRCUMFERENCE * (1 - pct / 100);
       document.getElementById("statusText").textContent =
         state.status_msg || "Sẵn sàng. Hãy dán link bài báo hoặc bấm Quét RSS để bắt đầu!";
+      const cPct = document.getElementById("customPctText");
+      const cFill = document.getElementById("customProgressFill");
+      const cStat = document.getElementById("customStatusText");
+      if (cPct) cPct.textContent = `${pct}%`;
+      if (cFill) cFill.style.width = `${pct}%`;
+      if (cStat) cStat.textContent = state.status_msg || "Sẵn sàng. Nhập nội dung + dán link ảnh rồi bấm Tạo Video!";
 
       const badgeEmoji = document.getElementById("badgeEmoji");
       const badgeTitle = document.getElementById("badgeTitle");
@@ -2053,27 +2165,31 @@
         document.getElementById("sbModelLabel").textContent = state.model_label;
       }
 
-      // Append logs
+      // Append logs to both home and custom consoles
       if (Array.isArray(state.new_logs) && state.new_logs.length > 0) {
-        const box = document.getElementById("logConsole");
-        const nearBottom = box.scrollHeight - box.clientHeight - box.scrollTop < 40;
-        for (const item of state.new_logs) {
-          const line = document.createElement("div");
-          let cls = item.level || "INFO";
-          const lower = (item.msg || "").toLowerCase();
-          if (lower.includes("thành công") || lower.includes("hoàn tất") || lower.includes("xuất video")) {
-            cls = "SUCCESS";
+        const boxes = [
+          document.getElementById("logConsole"),
+          document.getElementById("customLogConsole"),
+        ].filter(Boolean);
+        for (const box of boxes) {
+          const nearBottom = box.scrollHeight - box.clientHeight - box.scrollTop < 40;
+          for (const item of state.new_logs) {
+            const line = document.createElement("div");
+            let cls = item.level || "INFO";
+            const lower = (item.msg || "").toLowerCase();
+            if (lower.includes("thành công") || lower.includes("hoàn tất") || lower.includes("xuất video")) {
+              cls = "SUCCESS";
+            }
+            line.className = `log-line ${cls}`;
+            line.textContent = item.msg;
+            box.appendChild(line);
           }
-          line.className = `log-line ${cls}`;
-          line.textContent = item.msg;
-          box.appendChild(line);
-        }
-        // Keep console snappy
-        while (box.children.length > 600) {
-          box.removeChild(box.firstChild);
-        }
-        if (nearBottom) {
-          box.scrollTop = box.scrollHeight;
+          while (box.children.length > 600) {
+            box.removeChild(box.firstChild);
+          }
+          if (nearBottom) {
+            box.scrollTop = box.scrollHeight;
+          }
         }
       }
 
@@ -2209,8 +2325,79 @@
 
     async function clearLogs() {
       document.getElementById("logConsole").innerHTML = "";
+      const cBox = document.getElementById("customLogConsole");
+      if (cBox) cBox.innerHTML = "";
       const a = api();
       if (a) await a.clear_logs();
+    }
+
+    function updateCustomWordCount() {
+      const txt = (document.getElementById("customContent")?.value || "").trim();
+      const words = txt ? txt.split(/\s+/).length : 0;
+      const secs = Math.round(words / 2.6);
+      const el = document.getElementById("customWordCount");
+      if (el) el.textContent = `${words} từ (~${secs}s)`;
+    }
+
+    function toggleCustomAiStyle() {
+      const on = !!document.getElementById("customUseAiCheck")?.checked;
+      const sel = document.getElementById("customStyleSelect");
+      if (sel) sel.disabled = !on;
+    }
+
+    async function pasteCustomImageClipboard() {
+      const a = api();
+      if (!a) return;
+      const txt = await a.get_clipboard();
+      if (txt) {
+        const box = document.getElementById("customImages");
+        const cur = box.value.trim();
+        box.value = cur ? `${cur}\n${txt}` : txt;
+        showToast("Đã dán link ảnh từ clipboard", "info");
+      }
+    }
+
+    function clearCustomImages() {
+      const box = document.getElementById("customImages");
+      if (box) box.value = "";
+    }
+
+    async function runFromCustomContent() {
+      const a = api();
+      if (!a) return;
+      const content = document.getElementById("customContent").value.trim();
+      if (!content) {
+        showToast("Vui lòng nhập nội dung / kịch bản video!", "warning");
+        return;
+      }
+      const rawImgs = document.getElementById("customImages").value.trim();
+      const image_urls = rawImgs.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      if (image_urls.length === 0) {
+        showToast("Vui lòng dán ít nhất 1 link ảnh!", "warning");
+        return;
+      }
+      const platforms = [];
+      if (document.getElementById("customTiktokCheck").checked) platforms.push("tiktok");
+      if (document.getElementById("customFacebookCheck").checked) platforms.push("facebook");
+      if (platforms.length === 0) {
+        showToast("Hãy chọn ít nhất 1 nền tảng (TikTok hoặc Facebook)!", "warning");
+        return;
+      }
+      const res = await a.run_from_custom_content({
+        title: document.getElementById("customTitle").value.trim(),
+        source: document.getElementById("customSource").value.trim() || "Bản Tin",
+        content,
+        image_urls,
+        use_ai: document.getElementById("customUseAiCheck").checked,
+        style: document.getElementById("customStyleSelect").value,
+        platforms,
+        auto_upload: document.getElementById("customAutoUploadCheck").checked,
+        append_outro: document.getElementById("customOutroCheck").checked,
+      });
+      if (res && !res.ok) {
+        showToast(res.message || "Không thể bắt đầu.", "warning");
+        if (res.switch_to) switchView(res.switch_to);
+      }
     }
 
     async function runFromUrls() {
