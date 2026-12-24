@@ -2334,7 +2334,7 @@
     function updateCustomWordCount() {
       const txt = (document.getElementById("customContent")?.value || "").trim();
       const words = txt ? txt.split(/\s+/).length : 0;
-      const secs = Math.round(words / 2.6);
+      const secs = Math.round(words / 4.3);
       const el = document.getElementById("customWordCount");
       if (el) el.textContent = `${words} từ (~${secs}s)`;
     }
