@@ -7,7 +7,8 @@ venv/
 # Runtime outputs & state
 output/
 temp/
-data/
+data/*
+!data/video_ended.mp4
 logs/
 secrets/
 .env

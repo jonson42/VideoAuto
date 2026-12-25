@@ -53,10 +53,10 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements-ci.txt"
 
-      - name: Install Vietnamese fonts on Ubuntu
+      - name: Install Vietnamese fonts & FFmpeg on Ubuntu
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-noto-core fonts-dejavu-core
+          sudo apt-get install -y -qq fonts-noto-core fonts-dejavu-core ffmpeg
 
       - name: Install Python dependencies
         run: |
