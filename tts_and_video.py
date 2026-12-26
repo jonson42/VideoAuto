@@ -1482,6 +1482,26 @@ class TTSAndVideoBuilder:
         prepared_images = [
             self._prepare_base_image(p, profile=profile) for p in image_paths
         ]
+        is_web_flags = [p.stem.startswith("web_auto_") for p in image_paths]
+        has_mixed_sources = any(is_web_flags) and not all(is_web_flags)
+
+        # Nếu có trộn ảnh bài báo gốc + ảnh tìm web -> sắp xen kẽ bắt đầu từ ảnh gốc
+        if has_mixed_sources:
+            orig_indices = [i for i, is_web in enumerate(is_web_flags) if not is_web]
+            web_indices = [i for i, is_web in enumerate(is_web_flags) if is_web]
+            ordered_indices: list[int] = []
+            max_len = max(len(orig_indices), len(web_indices))
+            for k in range(max_len):
+                if k < len(orig_indices):
+                    ordered_indices.append(orig_indices[k])
+                if k < len(web_indices):
+                    ordered_indices.append(web_indices[k])
+        else:
+            ordered_indices = list(range(len(image_paths)))
+
+        shot_img_indices = [
+            ordered_indices[idx % len(ordered_indices)] for idx in range(shot_count)
+        ]
 
         logger.info(
             "Đang dựng video HD [%s] (%s, %.2fs, %d cảnh từ %d ảnh, bg=%s)...",
@@ -1500,15 +1520,48 @@ class TTSAndVideoBuilder:
                 if shot_count > 1
                 else 0.0
             )
-            base_slide_dur = (total_duration + trans * (shot_count - 1)) / shot_count
+            total_with_overlap = total_duration + trans * (shot_count - 1)
+
+            # Ảnh bài báo gốc hiển thị lâu hơn (~1.85x) so với ảnh tìm bổ sung trên web
+            orig_weight = float(self.video_cfg.get("article_image_weight", 1.85))
+            shot_weights = [
+                1.0 if is_web_flags[img_i] else orig_weight
+                for img_i in shot_img_indices
+            ]
+            weight_sum = sum(shot_weights) or float(shot_count)
+            shot_durations = [
+                total_with_overlap * (w / weight_sum) for w in shot_weights
+            ]
+
+            if has_mixed_sources:
+                orig_durs = [
+                    d
+                    for d, img_i in zip(shot_durations, shot_img_indices)
+                    if not is_web_flags[img_i]
+                ]
+                web_durs = [
+                    d
+                    for d, img_i in zip(shot_durations, shot_img_indices)
+                    if is_web_flags[img_i]
+                ]
+                if orig_durs and web_durs:
+                    logger.info(
+                        "Phân bổ thời lượng ảnh: ảnh bài báo ~%.1fs/cảnh (tổng %.1fs) | ảnh tìm web ~%.1fs/cảnh (tổng %.1fs)",
+                        sum(orig_durs) / len(orig_durs),
+                        sum(orig_durs),
+                        sum(web_durs) / len(web_durs),
+                        sum(web_durs),
+                    )
 
             bg_layers: list[Any] = []
-            for idx in range(shot_count):
-                base_img = prepared_images[idx % len(prepared_images)]
-                start_t = idx * (base_slide_dur - trans)
+            cursor_t = 0.0
+            for idx, img_i in enumerate(shot_img_indices):
+                base_img = prepared_images[img_i]
+                slide_dur = shot_durations[idx]
+                start_t = cursor_t
                 slide = self._build_ken_burns_clip(
                     base_img=base_img,
-                    duration=base_slide_dur,
+                    duration=slide_dur,
                     motion_index=idx,
                     profile=profile,
                     total_video_duration=total_duration,
@@ -1519,6 +1572,7 @@ class TTSAndVideoBuilder:
                     slide = _apply_crossfade_in(slide, trans)
                 bg_layers.append(slide)
                 clips_to_close.append(slide)
+                cursor_t += slide_dur - trans
 
             header_rgba = self._render_header_overlay(
                 headline, source, profile=profile, topic=topic
