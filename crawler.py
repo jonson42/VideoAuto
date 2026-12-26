@@ -6,6 +6,8 @@ và lưu lịch sử chống trùng lặp bằng SQLite.
 from __future__ import annotations
 
 import hashlib
+import html as html_lib
+import json
 import logging
 import os
 import re
@@ -40,6 +42,59 @@ SITE_CONTENT_SELECTORS: dict[str, list[str]] = {
     "thanhnien.vn": ["div.detail-content", "div#abody"],
     "dantri.com.vn": ["div.singular-content", "div.dt-news__content"],
     "vietnamnet.vn": ["div.maincontent", "div#maincontent"],
+}
+
+# Tên miền ảnh stock có watermark hoặc không tải trực tiếp được cần loại bỏ khi tìm ảnh trên mạng
+BLOCKED_WEB_IMAGE_DOMAINS = (
+    "shutterstock.com",
+    "istockphoto.com",
+    "gettyimages.com",
+    "alamy.com",
+    "123rf.com",
+    "dreamstime.com",
+    "vecteezy.com",
+    "pngtree.com",
+    "pikbest.com",
+    "lovepik.com",
+    "lookaside.fbsbx.com",
+    "fbcdn.net",
+    "tiktokcdn.com",
+)
+
+# Từ khóa tiếng Việt -> cụm từ tìm ảnh tiếng Việt & tiếng Anh trực quan (dự phòng khi bài thiếu ảnh)
+VIETNAMESE_IMAGE_KEYWORDS: list[tuple[tuple[str, ...], list[str], list[str]]] = [
+    (("cháy", "hỏa hoạn", "bốc cháy", "cứu hỏa", "pccc", "khói đen"), ["cháy chung cư", "cảnh sát cứu hỏa", "xe chữa cháy"], ["building fire", "firefighters"]),
+    (("giáng sinh", "noel", "christmas", "ông già noel"), ["giáng sinh", "cây thông noel", "trang trí giáng sinh"], ["christmas tree", "christmas lights"]),
+    (("tết", "giao thừa", "pháo hoa", "xuân", "năm mới"), ["pháo hoa tết", "đường hoa tết", "không khí tết"], ["fireworks night", "lunar new year"]),
+    (("bão", "lũ", "ngập lụt", "mưa lớn", "sạt lở", "thiên tai"), ["mưa bão ngập lụt", "bão lớn việt nam"], ["storm flood", "heavy rain"]),
+    (("rét", "lạnh", "băng giá", "sương muối", "không khí lạnh"), ["hà nội rét đậm", "băng giá miền bắc"], ["cold winter", "winter fog"]),
+    (("nắng nóng", "hạn hán", "nóng bức"), ["nắng nóng gay gắt", "đường phố nắng nóng"], ["hot summer city"]),
+    (("tai nạn", "va chạm", "ùn tắc", "kẹt xe", "cao tốc", "giao thông"), ["giao thông cao tốc", "ùn tắc giao thông"], ["highway traffic", "city traffic"]),
+    (("chứng khoán", "cổ phiếu", "vn-index", "tài chính", "ngân hàng", "lãi suất"), ["thị trường chứng khoán", "tài chính ngân hàng"], ["stock market", "banking office"]),
+    (("vàng", "giá vàng", "sjc", "đô la", "tỷ giá", "usd"), ["giá vàng sjc", "vàng miếng ngân hàng"], ["gold bars", "currency finance"]),
+    (("xăng", "dầu", "giá xăng", "năng lượng", "điện"), ["cây xăng dầu", "trạm xăng việt nam"], ["gas station", "fuel pump"]),
+    (("bất động sản", "chung cư", "nhà đất", "đô thị", "xây dựng"), ["khu đô thị chung cư", "bất động sản thành phố"], ["apartment buildings", "city skyline"]),
+    (("bóng đá", "u23", "đội tuyển", "world cup", "ngoại hạng", "cầu thủ", "thể thao"), ["bóng đá sân vận động", "đội tuyển bóng đá"], ["football stadium", "soccer match"]),
+    (("trí tuệ nhân tạo", "công nghệ", "chip", "điện thoại", "iphone", "smartphone"), ["công nghệ trí tuệ nhân tạo", "điện thoại công nghệ"], ["artificial intelligence", "modern technology"]),
+    (("bệnh viện", "bác sĩ", "y tế", "dịch bệnh", "sức khỏe", "thuốc"), ["bệnh viện bác sĩ", "y tế chăm sóc sức khỏe"], ["hospital doctor", "healthcare clinic"]),
+    (("học sinh", "sinh viên", "giáo dục", "trường học", "đại học", "thi cử"), ["học sinh trường học", "sinh viên đại học"], ["students classroom", "university campus"]),
+    (("công an", "cảnh sát", "bắt giữ", "khởi tố", "tòa án", "xét xử", "lừa đảo"), ["cảnh sát công an", "tòa án xét xử"], ["police car", "courthouse law"]),
+    (("máy bay", "hàng không", "sân bay", "du lịch", "khách sạn"), ["sân bay máy bay", "du lịch việt nam"], ["airplane airport", "vietnam travel"]),
+    (("ẩm thực", "món ăn", "thực phẩm", "nhà hàng", "nông sản", "gạo", "cà phê"), ["ẩm thực việt nam", "nông sản xuất khẩu"], ["vietnamese food", "agriculture farm"]),
+    (("chính phủ", "quốc hội", "biên chế", "bộ trưởng", "nghị định", "chính sách"), ["trụ sở chính phủ hà nội", "hội nghị quốc hội"], ["government building", "hanoi skyline"]),
+]
+
+TOPIC_FALLBACK_KEYWORDS: dict[str, tuple[list[str], list[str]]] = {
+    "Tin tức & Thời sự": (["tin tức thời sự việt nam", "thành phố việt nam"], ["vietnam city", "breaking news"]),
+    "Kinh doanh & Tài chính": (["kinh tế tài chính việt nam", "tòa nhà văn phòng"], ["business finance", "city skyline"]),
+    "Công nghệ & AI": (["công nghệ trí tuệ nhân tạo", "máy tính công nghệ"], ["technology computer", "artificial intelligence"]),
+    "Thể thao": (["sân vận động bóng đá", "thể thao thi đấu"], ["sports stadium", "football match"]),
+    "Giải trí & Showbiz": (["sân khấu âm nhạc", "sự kiện giải trí"], ["concert stage", "music performance"]),
+    "Đời sống & Xã hội": (["đời sống đường phố việt nam", "đô thị việt nam"], ["vietnam street", "urban city"]),
+    "Giáo dục": (["trường học học sinh", "đại học giáo dục"], ["university students", "classroom"]),
+    "Sức khỏe & Y tế": (["bệnh viện y tế", "bác sĩ khám bệnh"], ["hospital doctor", "medical"]),
+    "Xe & Giao thông": (["giao thông đường phố", "ô tô cao tốc"], ["highway traffic", "modern car"]),
+    "Du lịch & Ẩm thực": (["du lịch việt nam", "ẩm thực đường phố"], ["vietnam travel", "asian food"]),
 }
 
 # Từ khóa trong URL ảnh thường là icon/banner quảng cáo cần loại bỏ
@@ -154,6 +209,10 @@ class NewsCrawler:
         )
         self.min_images: int = int(self.crawler_cfg.get("min_images", 2))
         self.max_images: int = int(self.crawler_cfg.get("max_images", 5))
+        self.min_video_images: int = int(self.crawler_cfg.get("min_video_images", 3))
+        self.auto_fill_images: bool = bool(
+            self.crawler_cfg.get("auto_fill_images", True)
+        )
         self.min_image_width: int = int(self.crawler_cfg.get("min_image_width", 600))
         self.fallback_image_width: int = int(
             self.crawler_cfg.get("fallback_image_width", 450)
@@ -416,7 +475,7 @@ class NewsCrawler:
                 )
                 downloaded_imgs = self._download_quality_images(candidate_imgs, img_dir)
 
-                if len(downloaded_imgs) < self.min_images:
+                if len(downloaded_imgs) < self.min_images and not self.auto_fill_images:
                     logger.warning(
                         "Bài chỉ có %d/%d ảnh đạt chuẩn, bỏ qua: %s",
                         len(downloaded_imgs),
@@ -430,6 +489,12 @@ class NewsCrawler:
                         except OSError:
                             pass
                     continue
+                if len(downloaded_imgs) < self.min_video_images:
+                    logger.info(
+                        "Bài hiện có %d/%d ảnh -> sẽ tự tìm thêm ảnh minh họa theo nội dung tin.",
+                        len(downloaded_imgs),
+                        self.min_video_images,
+                    )
 
                 article = Article(
                     url=url,
@@ -539,9 +604,15 @@ class NewsCrawler:
             )
         downloaded_imgs = self._download_quality_images(candidate_imgs, img_dir)
 
-        if not downloaded_imgs:
+        if not downloaded_imgs and not self.auto_fill_images:
             raise RuntimeError(
                 "Không tải được hình ảnh nào đạt độ phân giải chuẩn từ bài báo này."
+            )
+        if len(downloaded_imgs) < self.min_video_images:
+            logger.info(
+                "Link bài báo chỉ có %d/%d ảnh -> sẽ tự tìm thêm ảnh minh họa theo nội dung.",
+                len(downloaded_imgs),
+                self.min_video_images,
             )
 
         article = Article(
@@ -623,3 +694,341 @@ class NewsCrawler:
                 logger.warning("Không thể tải/đọc ảnh #%d (%s): %s", idx, item, exc)
 
         return saved_paths
+
+    # =========================================================================
+    # TỰ ĐỘNG TÌM THÊM ẢNH MINH HỌA TRÊN MẠNG KHI BÀI THIẾU ẢNH (< 3 ẢNH)
+    # =========================================================================
+
+    @staticmethod
+    def _extract_fallback_image_queries(
+        title: str, content: str = "", topic: str = ""
+    ) -> tuple[list[str], list[str]]:
+        """Trả về (cụm từ tiếng Việt cho Bing, cụm từ tiếng Anh cho Openverse/Wikimedia)."""
+        haystack = f"{title} {content[:600]}".lower()
+        vn_queries: list[str] = []
+        en_queries: list[str] = []
+
+        for vn_terms, v_list, e_list in VIETNAMESE_IMAGE_KEYWORDS:
+            if any(term in haystack for term in vn_terms):
+                for q in v_list:
+                    if q not in vn_queries:
+                        vn_queries.append(q)
+                for q in e_list:
+                    if q not in en_queries:
+                        en_queries.append(q)
+                if len(vn_queries) >= 4:
+                    break
+
+        # Luôn bổ sung tiêu đề ngắn (5-6 từ đầu) nếu chưa khớp từ khóa nào
+        short_title = " ".join(str(title or "").split()[:6]).strip()
+        if short_title and short_title not in vn_queries:
+            vn_queries.append(short_title)
+
+        t_vn, t_en = TOPIC_FALLBACK_KEYWORDS.get(
+            topic,
+            (["tin tức việt nam", "thành phố việt nam"], ["vietnam city", "breaking news"]),
+        )
+        for q in t_vn:
+            if q not in vn_queries:
+                vn_queries.append(q)
+        for q in t_en:
+            if q not in en_queries:
+                en_queries.append(q)
+
+        return vn_queries[:5], en_queries[:4]
+
+    def _search_bing_images(self, query: str, limit: int = 12) -> list[str]:
+        """Tìm ảnh chụp thực tế từ thẻ kết quả a.iusc của Bing (kiểm tra khớp tiêu đề)."""
+        try:
+            resp = self.session.get(
+                "https://www.bing.com/images/search",
+                params={"q": query, "form": "HDRSC3", "first": 1},
+                timeout=self.timeout,
+            )
+            if resp.status_code != 200:
+                return []
+            soup = BeautifulSoup(resp.text, "html.parser")
+            cards = soup.select("a.iusc")
+            if not cards:
+                return []
+
+            query_tokens = [w for w in query.lower().split() if len(w) >= 2]
+            clean: list[str] = []
+            seen: set[str] = set()
+            for a in cards:
+                raw_m = a.get("m")
+                if not raw_m:
+                    continue
+                try:
+                    meta = json.loads(str(raw_m))
+                except Exception:
+                    continue
+                url = html_lib.unescape(str(meta.get("murl") or "")).strip()
+                title_txt = str(meta.get("t") or "").lower()
+                if not url.startswith(("http://", "https://")) or url in seen:
+                    continue
+                lower = url.lower()
+                if any(pat in lower for pat in IGNORED_IMAGE_PATTERNS):
+                    continue
+                if any(dom in lower for dom in BLOCKED_WEB_IMAGE_DOMAINS):
+                    continue
+                # Yêu cầu tiêu đề hoặc URL phải có ít nhất 1 từ khớp từ khóa để tránh ảnh rác
+                if query_tokens and not any(
+                    tok in title_txt or tok in lower for tok in query_tokens
+                ):
+                    continue
+                seen.add(url)
+                clean.append(url)
+                if len(clean) >= limit:
+                    break
+            return clean
+        except Exception as exc:
+            logger.debug("Bing image search lỗi (%s): %s", query, exc)
+            return []
+
+    def _search_flickr_images(self, query: str, limit: int = 12) -> list[str]:
+        """Tìm ảnh chụp HD thực tế (1024px) qua Flickr Public Photos JSON Feed (miễn phí, không cần key)."""
+        try:
+            tokens = [t.strip() for t in re.split(r"[\s,]+", query.strip()) if t.strip()]
+            if not tokens:
+                return []
+            tags_str = ",".join(tokens[:3])
+            resp = self.session.get(
+                "https://www.flickr.com/services/feeds/photos_public.gne",
+                params={
+                    "format": "json",
+                    "nojsoncallback": 1,
+                    "tags": tags_str,
+                    "tagmode": "all" if len(tokens) <= 2 else "any",
+                },
+                timeout=self.timeout,
+            )
+            if resp.status_code != 200:
+                return []
+            items = resp.json().get("items") or []
+            urls: list[str] = []
+            for item in items:
+                media_m = str((item.get("media") or {}).get("m") or "").strip()
+                if not media_m.startswith(("http://", "https://")):
+                    continue
+                # Nâng cấp từ _m.jpg (240px) lên _b.jpg (1024px HD)
+                hd_url = re.sub(r"_m(\.[a-zA-Z0-9]+)$", r"_b\1", media_m)
+                urls.append(hd_url)
+                if len(urls) >= limit:
+                    break
+            return urls
+        except Exception as exc:
+            logger.debug("Flickr public feed lỗi (%s): %s", query, exc)
+            return []
+
+    def _search_openverse_images(self, query: str, limit: int = 10) -> list[str]:
+        """Tìm ảnh chụp thật (photograph) miễn phí bản quyền qua Openverse API."""
+        try:
+            resp = self.session.get(
+                "https://api.openverse.org/v1/images/",
+                params={
+                    "q": query,
+                    "page_size": limit,
+                    "category": "photograph",
+                    "extension": "jpg",
+                    "mature": "false",
+                },
+                headers={
+                    "User-Agent": "VideoAutoNews/1.0 (https://github.com/jonson42/VideoAuto)",
+                    "Accept": "application/json",
+                },
+                timeout=self.timeout,
+            )
+            if resp.status_code != 200:
+                return []
+            results = resp.json().get("results") or []
+            urls: list[str] = []
+            for item in results:
+                w = int(item.get("width") or 0)
+                h = int(item.get("height") or 0)
+                url = str(item.get("url") or "").strip()
+                if not url.startswith(("http://", "https://")):
+                    continue
+                lower = url.lower()
+                if any(pat in lower for pat in IGNORED_IMAGE_PATTERNS):
+                    continue
+                if w and h and (w < 600 or h < 400):
+                    continue
+                urls.append(url)
+            return urls
+        except Exception as exc:
+            logger.debug("Openverse search lỗi (%s): %s", query, exc)
+            return []
+
+    def _search_wikimedia_images(self, query: str, limit: int = 8) -> list[str]:
+        """Nguồn dự phòng tìm ảnh chất lượng cao từ Wikimedia Commons."""
+        try:
+            resp = self.session.get(
+                "https://commons.wikimedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "format": "json",
+                    "generator": "search",
+                    "gsrsearch": f"{query} filetype:bitmap",
+                    "gsrnamespace": 6,
+                    "gsrlimit": limit,
+                    "prop": "imageinfo",
+                    "iiprop": "url|size|mime",
+                    "iiurlwidth": 1280,
+                },
+                headers={
+                    "User-Agent": "VideoAutoNews/1.0 (https://github.com/jonson42/VideoAuto)",
+                },
+                timeout=self.timeout,
+            )
+            if resp.status_code != 200:
+                return []
+            pages = (resp.json().get("query") or {}).get("pages") or {}
+            urls: list[str] = []
+            for page in pages.values():
+                infos = page.get("imageinfo") or []
+                if not infos:
+                    continue
+                info = infos[0]
+                mime = str(info.get("mime") or "").lower()
+                if "svg" in mime or "gif" in mime or "tiff" in mime:
+                    continue
+                w = int(info.get("width") or 0)
+                h = int(info.get("height") or 0)
+                if w < 450 or h < 300:
+                    continue
+                url = str(info.get("thumburl") or info.get("url") or "").strip()
+                if url.startswith(("http://", "https://")):
+                    urls.append(url)
+            return urls
+        except Exception as exc:
+            logger.debug("Wikimedia search lỗi (%s): %s", query, exc)
+            return []
+
+    def supplement_images_online(
+        self,
+        existing_paths: list[Path],
+        dest_dir: Path,
+        title: str,
+        content: str = "",
+        topic: str = "",
+        search_keywords: list[str] | None = None,
+        target_count: int | None = None,
+    ) -> list[Path]:
+        """
+        Nếu số lượng ảnh < target_count (mặc định 3), tự động tìm thêm ảnh minh họa
+        phù hợp nội dung tin từ Openverse & Wikimedia Commons để đủ số lượng.
+        """
+        min_needed = target_count if target_count is not None else self.min_video_images
+        result_paths = list(existing_paths)
+        if not self.auto_fill_images or len(result_paths) >= min_needed:
+            return result_paths
+
+        missing = min_needed - len(result_paths)
+        fb_vn, fb_en = self._extract_fallback_image_queries(title, content, topic)
+
+        # Tách từ khóa AI (thường tiếng Anh) vào en_queries, giữ tiếng Việt ở vn_queries
+        vn_queries: list[str] = list(fb_vn)
+        en_queries: list[str] = []
+        for kw in search_keywords or []:
+            clean_kw = str(kw).strip()
+            if not clean_kw:
+                continue
+            if all(ord(ch) < 128 for ch in clean_kw):
+                if clean_kw not in en_queries:
+                    en_queries.append(clean_kw)
+            else:
+                if clean_kw not in vn_queries:
+                    vn_queries.insert(0, clean_kw)
+        for q in fb_en:
+            if q not in en_queries:
+                en_queries.append(q)
+
+        logger.info(
+            "Bài hiện có %d/%d ảnh -> tự tìm thêm %d ảnh trên mạng (từ khóa: %s)...",
+            len(result_paths),
+            min_needed,
+            missing,
+            ", ".join(en_queries[:3]),
+        )
+
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        tried_urls: set[str] = set()
+        web_idx = 0
+
+        def _try_download_candidates(
+            candidates: list[str], label: str, max_take: int = 10
+        ) -> None:
+            nonlocal web_idx
+            taken_this_call = 0
+            for img_url in candidates:
+                if len(result_paths) >= min_needed or taken_this_call >= max_take:
+                    return
+                if img_url in tried_urls:
+                    continue
+                tried_urls.add(img_url)
+                try:
+                    parsed = urlparse(img_url)
+                    headers = {
+                        "Referer": f"{parsed.scheme}://{parsed.netloc}/",
+                        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                    }
+                    resp = self.session.get(
+                        img_url, headers=headers, timeout=self.timeout
+                    )
+                    resp.raise_for_status()
+                    with Image.open(BytesIO(resp.content)) as img:
+                        width, height = img.size
+                        if width < 480 or height < 320:
+                            continue
+                        aspect = width / max(height, 1)
+                        if aspect > 2.5 or aspect < 0.4:
+                            continue
+                        rgb_img = img.convert("RGB").copy()
+
+                    web_idx += 1
+                    taken_this_call += 1
+                    out_path = dest_dir / f"web_auto_{web_idx:02d}.jpg"
+                    rgb_img.save(out_path, format="JPEG", quality=95, subsampling=0)
+                    result_paths.append(out_path)
+                    logger.info(
+                        "Đã tự tìm & tải ảnh bổ sung #%d (%dx%d | '%s') -> %s",
+                        web_idx,
+                        rgb_img.width,
+                        rgb_img.height,
+                        label,
+                        out_path.name,
+                    )
+                except Exception as exc:
+                    logger.debug("Bỏ qua ảnh tìm kiếm lỗi (%s): %s", img_url, exc)
+
+        # Ưu tiên 1: Flickr Public HD Photos (mỗi từ khóa lấy tối đa 1 ảnh trước để đa dạng góc chụp)
+        per_kw_limit = 1 if len(en_queries) >= missing else missing
+        for en_q in en_queries:
+            if len(result_paths) >= min_needed:
+                break
+            _try_download_candidates(
+                self._search_flickr_images(en_q, limit=15),
+                en_q,
+                max_take=per_kw_limit,
+            )
+
+        # Nếu vẫn chưa đủ, cho phép lấy thêm từ từ khóa đầu tiên hoặc Openverse/Wikimedia
+        if len(result_paths) < min_needed:
+            for en_q in en_queries:
+                if len(result_paths) >= min_needed:
+                    break
+                cands = self._search_flickr_images(en_q, limit=15)
+                cands.extend(self._search_openverse_images(en_q, limit=8))
+                if len(cands) < 3:
+                    cands.extend(self._search_wikimedia_images(en_q, limit=6))
+                _try_download_candidates(cands, en_q, max_take=min_needed)
+
+        if len(result_paths) < min_needed:
+            logger.warning(
+                "Chỉ tìm bổ sung được tổng %d/%d ảnh cho bài '%s'.",
+                len(result_paths),
+                min_needed,
+                title,
+            )
+        return result_paths

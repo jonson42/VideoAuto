@@ -29,6 +29,7 @@ class NewsScript:
     topic: str = "Tin tức & Thời sự"
     facebook_topics: list[str] = field(default_factory=list)
     pinned_comment: str = ""
+    image_keywords: list[str] = field(default_factory=list)
 
 
 SYSTEM_PROMPT = """Bạn là biên tập viên bản tin ngắn & chuyên gia tối ưu đề xuất Facebook Reels / TikTok tại Việt Nam.
@@ -50,6 +51,7 @@ Quy tắc bắt buộc:
 8. `caption`: 2-3 câu chuẩn SEO chứa từ khóa chính của chủ đề (tên lĩnh vực, sự kiện, địa điểm) + 1 câu hỏi mở kích thích bình luận.
 9. `hashtags`: CHỈ chọn 3-5 hashtag chuyên sâu bám sát đúng chủ đề bài viết (KHÔNG dùng hashtag rác chung chung như #fyp, #xuhuong, #shorts để tránh nhiễu thuật toán phân loại chủ đề).
 10. `pinned_comment`: 1 câu bình luận ngắn gọn, thân thiện, gợi mở tranh luận để chủ kênh tự ghim ở đầu phần bình luận.
+11. `image_keywords`: 3 cụm từ khóa ngắn bằng TIẾNG ANH (1-2 từ/cụm) mô tả trực quan bối cảnh/hình ảnh chính của bài viết để tự động tìm thêm ảnh minh họa chất lượng cao nếu bài thiếu ảnh (VD bài cháy chung cư: ["firefighter", "building fire", "fire truck"]; bài Giáng sinh: ["christmas tree", "christmas lights", "christmas"]).
 
 Trả về DUY NHẤT một JSON hợp lệ theo định dạng sau:
 {{
@@ -59,7 +61,8 @@ Trả về DUY NHẤT một JSON hợp lệ theo định dạng sau:
   "spoken_script": "Toàn bộ nội dung lời đọc liền mạch từ Hook đến Outro",
   "caption": "Mô tả chuẩn SEO 2-3 câu giàu từ khóa chủ đề kèm câu hỏi mở",
   "hashtags": ["#chude1", "#chude2", "#chude3", "#chude4"],
-  "pinned_comment": "Câu hỏi mở để ghim bình luận đầu tiên tăng tương tác"
+  "pinned_comment": "Câu hỏi mở để ghim bình luận đầu tiên tăng tương tác",
+  "image_keywords": ["keyword1", "keyword2", "keyword3"]
 }}"""
 
 
@@ -330,6 +333,11 @@ class NewsSummarizer:
                         if default_tag.lower() not in generic_ban and default_tag not in hashtags:
                             hashtags.append(default_tag)
 
+                    raw_img_kw = data.get("image_keywords") or []
+                    image_keywords = [
+                        str(k).strip() for k in raw_img_kw if str(k).strip()
+                    ][:4]
+
                     script = NewsScript(
                         headline=headline,
                         spoken_script=spoken_script,
@@ -338,6 +346,7 @@ class NewsSummarizer:
                         topic=topic,
                         facebook_topics=facebook_topics,
                         pinned_comment=pinned_comment,
+                        image_keywords=image_keywords,
                     )
 
                     # Kiểm tra độ dài kịch bản để đạt thời lượng audio mục tiêu 36-60s (~4.3 từ/s)

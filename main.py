@@ -236,6 +236,7 @@ def process_articles(
     platforms = list(dict.fromkeys(platforms)) or ["tiktok", "facebook"]
 
     summarizer = NewsSummarizer(config)
+    crawler = NewsCrawler(config, history_db)
     builder = TTSAndVideoBuilder(config)
     uploader = VideoUploader(config)
     notifier = TelegramNotifier(config)
@@ -267,6 +268,23 @@ def process_articles(
             # Bước 2: AI tóm tắt kịch bản
             notify(base_pct + int(span * 0.2), f"[{idx}/{total}] AI đang viết kịch bản viral...")
             script = summarizer.generate_script(article, style=script_style)
+
+            # Bước 2.5: Nếu số ảnh < min_video_images (mặc định 3) -> tự tìm thêm ảnh minh họa trên mạng
+            if crawler.auto_fill_images and len(article.image_paths) < crawler.min_video_images:
+                notify(
+                    base_pct + int(span * 0.35),
+                    f"[{idx}/{total}] Thiếu ảnh ({len(article.image_paths)}/{crawler.min_video_images}) - đang tìm thêm ảnh theo nội dung...",
+                )
+                article.image_paths = crawler.supplement_images_online(
+                    existing_paths=article.image_paths,
+                    dest_dir=article_temp_dir / "images",
+                    title=article.title,
+                    content=article.content,
+                    topic=script.topic,
+                    search_keywords=script.image_keywords,
+                )
+            if not article.image_paths:
+                raise RuntimeError("Không có hình ảnh nào (kể cả tìm bổ sung) để dựng video.")
 
             # Bước 3 & 4: Edge-TTS tạo audio/SRT + dựng video riêng cho từng nền tảng
             label_plats = " & ".join(p.capitalize() for p in platforms)
@@ -633,6 +651,7 @@ def run_custom_content_pipeline(
             topic = script.topic
             fb_topics = script.facebook_topics
             pinned_comment = script.pinned_comment
+            ai_img_keywords = script.image_keywords
         else:
             notify(28, "Đang chuẩn bị kịch bản nguyên văn để đọc...")
             headline = clean_title
@@ -649,6 +668,22 @@ def run_custom_content_pipeline(
             topic = "Tin tức & Thời sự"
             fb_topics = [topic]
             pinned_comment = "Bạn nghĩ sao về thông tin này? Hãy để lại bình luận nhé!"
+            ai_img_keywords = []
+
+        # Nếu ảnh truyền vào < 3 ảnh -> tự tìm bổ sung theo nội dung
+        if crawler.auto_fill_images and len(downloaded_imgs) < crawler.min_video_images:
+            notify(
+                38,
+                f"Đang tìm thêm ảnh minh họa trên mạng cho đủ {crawler.min_video_images} ảnh...",
+            )
+            downloaded_imgs = crawler.supplement_images_online(
+                existing_paths=downloaded_imgs,
+                dest_dir=img_dir,
+                title=headline,
+                content=clean_content,
+                topic=topic,
+                search_keywords=ai_img_keywords,
+            )
 
         label_plats = " & ".join(p.capitalize() for p in platforms)
         outro_note = " + ghép outro bản quyền" if append_outro else ""

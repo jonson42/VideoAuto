@@ -26,6 +26,8 @@
     "max_entries_per_feed": 15,
     "min_images": 2,
     "max_images": 5,
+    "min_video_images": 3,
+    "auto_fill_images": true,
     "min_image_width": 600,
     "fallback_image_width": 450,
     "request_timeout": 15
