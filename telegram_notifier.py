@@ -11,6 +11,7 @@ Hoặc trong config.json mục "telegram".
 from __future__ import annotations
 
 import html
+import json
 import logging
 import os
 from pathlib import Path
@@ -52,18 +53,28 @@ class TelegramNotifier:
             return text.replace(self.bot_token, "***")
         return text
 
-    def send_message(self, text: str, parse_mode: str = "HTML") -> bool:
+    def send_message(
+        self,
+        text: str,
+        parse_mode: str = "HTML",
+        reply_to_message_id: int | None = None,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> bool:
         if not self.is_configured():
             logger.warning("Chưa cấu hình TELEGRAM_BOT_TOKEN hoặc TELEGRAM_CHAT_ID.")
             return False
 
         url = f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
-        payload = {
+        payload: dict[str, Any] = {
             "chat_id": self.chat_id,
             "text": text[:4096],
             "parse_mode": parse_mode,
             "disable_web_page_preview": True,
         }
+        if reply_to_message_id is not None:
+            payload["reply_to_message_id"] = str(reply_to_message_id)
+        if reply_markup is not None:
+            payload["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
         try:
             resp = requests.post(url, data=payload, timeout=30)
             data = resp.json()
@@ -163,11 +174,12 @@ class TelegramNotifier:
                     self._safe_error(str(data)),
                 )
                 return False
+            video_msg_id = data.get("result", {}).get("message_id")
         except Exception as exc:
             logger.error("Telegram sendVideo thất bại: %s", self._safe_error(str(exc)))
             return False
 
-        # Gửi tin nhắn thứ 2 chứa đầy đủ nội dung dễ chạm-để-copy ngay trên điện thoại
+        # Gửi tin nhắn thứ 2 trả lời trực tiếp vào video (giúp Bot lấy được file_id khi bạn bấm nút!)
         topics_str = ", ".join(facebook_topics or ([topic] if topic else []))
         lines = [
             f"📋 <b>GÓI ĐĂNG BÀI [{plat_label}]</b>",
@@ -197,6 +209,29 @@ class TelegramNotifier:
         if article_url:
             lines.extend(["", f"🔗 Nguồn bài báo: {html.escape(article_url)}"])
 
-        self.send_message("\n".join(lines), parse_mode="HTML")
-        logger.info("Đã gửi video & gói đăng bài [%s] qua Telegram thành công!", plat_label)
+        # Gắn nút bấm tương tác cho từng video để chọn video ưng ý -> Đăng ngay hoặc Hẹn giờ lên Facebook
+        inline_keyboard = {
+            "inline_keyboard": [
+                [
+                    {"text": "🚀 Đăng FB ngay", "callback_data": "fb:now"},
+                    {"text": "⏰ Nhập giờ đăng FB...", "callback_data": "fb:sched"},
+                ],
+                [
+                    {"text": "⏱ +30 phút", "callback_data": "fb:delay30"},
+                    {"text": "⏱ +1 giờ", "callback_data": "fb:delay60"},
+                    {"text": "🌙 21:00 hôm nay", "callback_data": "fb:at21"},
+                ],
+                [
+                    {"text": "⏭ Bỏ qua video này", "callback_data": "fb:skip"},
+                ],
+            ]
+        }
+
+        self.send_message(
+            "\n".join(lines),
+            parse_mode="HTML",
+            reply_to_message_id=video_msg_id,
+            reply_markup=inline_keyboard,
+        )
+        logger.info("Đã gửi video & gói đăng bài [%s] kèm nút đăng FB qua Telegram thành công!", plat_label)
         return True

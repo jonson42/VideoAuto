@@ -336,8 +336,17 @@ class VideoUploader:
     # FACEBOOK UPLOADER (Meta Graph API v21.0 - Reels & Page Video)
     # =========================================================================
 
-    def upload_to_facebook(self, video_path: Path, caption: str) -> UploadResult:
-        """Đăng video lên Facebook Page dạng Reels (mặc định) hoặc Video thường."""
+    def upload_to_facebook(
+        self,
+        video_path: Path,
+        caption: str,
+        scheduled_publish_time: int | None = None,
+    ) -> UploadResult:
+        """
+        Đăng video lên Facebook Page dạng Reels (mặc định) hoặc Video thường.
+        Hỗ trợ hẹn giờ đăng gốc của Facebook qua `scheduled_publish_time` (Unix timestamp,
+        từ 10 phút đến 29 ngày tới).
+        """
         page_id = os.getenv("FACEBOOK_PAGE_ID") or self.facebook_cfg.get("page_id", "")
         access_token = os.getenv("FACEBOOK_PAGE_ACCESS_TOKEN") or self.facebook_cfg.get(
             "page_access_token", ""
@@ -362,19 +371,32 @@ class VideoUploader:
         try:
             if publish_as_reel:
                 return self._upload_facebook_reel(
-                    video_path, caption, page_id, access_token
+                    video_path,
+                    caption,
+                    page_id,
+                    access_token,
+                    scheduled_publish_time=scheduled_publish_time,
                 )
             return self._upload_facebook_video(
-                video_path, caption, page_id, access_token
+                video_path,
+                caption,
+                page_id,
+                access_token,
+                scheduled_publish_time=scheduled_publish_time,
             )
         except Exception as exc:
             logger.exception("Lỗi khi đăng Facebook: %s", exc)
             return UploadResult(platform="facebook", success=False, message=str(exc))
 
     def _upload_facebook_reel(
-        self, video_path: Path, caption: str, page_id: str, access_token: str
+        self,
+        video_path: Path,
+        caption: str,
+        page_id: str,
+        access_token: str,
+        scheduled_publish_time: int | None = None,
     ) -> UploadResult:
-        """Đăng Facebook Reels 3 bước chuẩn theo Meta Graph API."""
+        """Đăng hoặc hẹn giờ Facebook Reels 3 bước chuẩn theo Meta Graph API."""
         base_url = f"https://graph.facebook.com/{GRAPH_API_VERSION}/{page_id}/video_reels"
 
         # Bước 1: Khởi tạo phiên upload Reels
@@ -418,18 +440,20 @@ class VideoUploader:
                 message=f"Facebook Reels Upload lỗi ({up_resp.status_code}): {up_resp.text}",
             )
 
-        # Bước 3: Xuất bản (Publish) Reel kèm mô tả
-        finish_resp = requests.post(
-            base_url,
-            data={
-                "upload_phase": "finish",
-                "video_id": video_id,
-                "video_state": "PUBLISHED",
-                "description": caption,
-                "access_token": access_token,
-            },
-            timeout=60,
-        )
+        # Bước 3: Xuất bản (PUBLISHED) hoặc Hẹn giờ (SCHEDULED)
+        finish_payload: dict[str, Any] = {
+            "upload_phase": "finish",
+            "video_id": video_id,
+            "description": caption,
+            "access_token": access_token,
+        }
+        if scheduled_publish_time is not None:
+            finish_payload["video_state"] = "SCHEDULED"
+            finish_payload["scheduled_publish_time"] = str(int(scheduled_publish_time))
+        else:
+            finish_payload["video_state"] = "PUBLISHED"
+
+        finish_resp = requests.post(base_url, data=finish_payload, timeout=60)
         finish_data = finish_resp.json()
         if finish_resp.status_code != 200 or not finish_data.get("success", False):
             return UploadResult(
@@ -438,24 +462,38 @@ class VideoUploader:
                 message=f"Facebook Reels Publish lỗi: {finish_data}",
             )
 
-        logger.info("Đăng Facebook Reels thành công! video_id=%s", video_id)
+        action_label = "Hẹn giờ Facebook Reels" if scheduled_publish_time else "Đăng Facebook Reels"
+        logger.info("%s thành công! video_id=%s", action_label, video_id)
         return UploadResult(
             platform="facebook",
             success=True,
-            message="Đăng Facebook Reels thành công.",
+            message=f"{action_label} thành công.",
             post_id=video_id,
         )
 
     def _upload_facebook_video(
-        self, video_path: Path, caption: str, page_id: str, access_token: str
+        self,
+        video_path: Path,
+        caption: str,
+        page_id: str,
+        access_token: str,
+        scheduled_publish_time: int | None = None,
     ) -> UploadResult:
-        """Đăng video thường lên Facebook Page qua Graph Video API."""
+        """Đăng hoặc hẹn giờ video thường lên Facebook Page qua Graph Video API."""
         url = f"https://graph-video.facebook.com/{GRAPH_API_VERSION}/{page_id}/videos"
         logger.info("Đang tải video lên Facebook Page %s...", page_id)
+        form_data: dict[str, Any] = {
+            "description": caption,
+            "access_token": access_token,
+        }
+        if scheduled_publish_time is not None:
+            form_data["published"] = "false"
+            form_data["scheduled_publish_time"] = str(int(scheduled_publish_time))
+
         with open(video_path, "rb") as vf:
             resp = requests.post(
                 url,
-                data={"description": caption, "access_token": access_token},
+                data=form_data,
                 files={"source": (video_path.name, vf, "video/mp4")},
                 timeout=180,
             )
@@ -467,10 +505,11 @@ class VideoUploader:
                 message=f"Facebook Video API lỗi: {data}",
             )
 
-        logger.info("Đăng Facebook Video thành công! post_id=%s", data["id"])
+        action_label = "Hẹn giờ Facebook Video" if scheduled_publish_time else "Đăng Facebook Video"
+        logger.info("%s thành công! post_id=%s", action_label, data["id"])
         return UploadResult(
             platform="facebook",
             success=True,
-            message="Đăng Facebook Page Video thành công.",
+            message=f"{action_label} thành công.",
             post_id=str(data["id"]),
         )
