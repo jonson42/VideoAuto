@@ -711,10 +711,50 @@ class TTSAndVideoBuilder:
         img = img.filter(ImageFilter.UnsharpMask(radius=1.4, percent=130, threshold=2))
         return img
 
+    @staticmethod
+    def _compose_feathered_fullbleed(
+        img: Image.Image, target_w: int, target_h: int
+    ) -> Image.Image:
+        """
+        Hòa trộn mềm ảnh ngang vào nền tràn viền 9:16 bằng mặt nạ chuyển sắc mượt ở mép trên/dưới:
+        - Giữ ảnh gốc sắc nét không bị phóng quá 2x gây bể hình / cắt mất mặt nhân vật.
+        - KHÔNG tạo đường viền cắt cứng (borderless) để đạt chuẩn chất lượng Facebook Reels.
+        """
+        bg = TTSAndVideoBuilder._resize_cover(img, target_w, target_h).filter(
+            ImageFilter.GaussianBlur(radius=34)
+        )
+        bg = ImageEnhance.Brightness(bg).enhance(0.86)
+
+        # Phóng vừa khít chiều ngang target_w để ảnh sắc nét tự nhiên
+        fg_w = target_w
+        fg_h = max(1, int(round(target_w * (img.height / max(img.width, 1)))))
+        max_fg_h = int(target_h * 0.78)
+        if fg_h > max_fg_h:
+            fg_h = max_fg_h
+            fg_w = max(1, int(round(fg_h * (img.width / max(img.height, 1)))))
+        fg = img.resize((fg_w, fg_h), Image.Resampling.LANCZOS).convert("RGBA")
+
+        # Tạo mặt nạ feather mềm ở 14% mép trên & mép dưới để hòa liền mạch vào nền (không có đường viền cứng)
+        fade_px = max(24, int(fg_h * 0.14))
+        alpha_col = np.full(fg_h, 255, dtype=np.uint8)
+        ramp = np.linspace(0, 255, fade_px, dtype=np.float32)
+        # Smoothstep ramp để chuyển tiếp cực êm
+        ramp_smooth = ((ramp / 255.0) ** 1.3 * 255.0).astype(np.uint8)
+        alpha_col[:fade_px] = ramp_smooth
+        alpha_col[-fade_px:] = ramp_smooth[::-1]
+        mask_arr = np.tile(alpha_col[:, None], (1, fg_w))
+        fg.putalpha(Image.fromarray(mask_arr, mode="L"))
+
+        canvas = bg.convert("RGBA")
+        offset_x = (target_w - fg_w) // 2
+        offset_y = (target_h - fg_h) // 2
+        canvas.alpha_composite(fg, (offset_x, offset_y))
+        return canvas.convert("RGB")
+
     def _prepare_base_image(
         self, image_path: Path, profile: VideoProfile | None = None
     ) -> Image.Image:
-        """Chuẩn hóa ảnh gốc theo chế độ 'cover' (tràn viền HD) hoặc 'blur_bg'."""
+        """Chuẩn hóa ảnh gốc theo chế độ 'cover' (tràn viền HD, tự chống bể hình) hoặc 'blur_bg'."""
         w = profile.width if profile else self.width
         h = profile.height if profile else self.height
         bg_mode = profile.bg_mode if profile else self.bg_mode
@@ -728,20 +768,25 @@ class TTSAndVideoBuilder:
         target_h = int(math.ceil(h * scale_margin))
 
         if bg_mode == "blur_bg":
-            bg = self._resize_cover(img, target_w, target_h).filter(
-                ImageFilter.GaussianBlur(radius=24)
+            return self._compose_feathered_fullbleed(img, target_w, target_h)
+
+        # Kiểm tra hệ số phóng to nếu crop 'cover' full 9:16:
+        # Nếu ảnh quá ngang/thấp (phải phóng > 2.4x gây bể hình và cắt nửa mặt), tự động hòa trộn mềm full-bleed!
+        src_ratio = img.width / max(img.height, 1)
+        dst_ratio = target_w / max(target_h, 1)
+        upscale_factor = (
+            target_h / max(img.height, 1)
+            if src_ratio > dst_ratio
+            else target_w / max(img.width, 1)
+        )
+        if upscale_factor > 2.4 and img.width > img.height * 1.15:
+            logger.info(
+                "Ảnh ngang (%dx%d) sẽ bị bể nếu phóng %.1fx -> áp dụng hòa trộn mềm tràn viền giữ nét.",
+                img.width,
+                img.height,
+                upscale_factor,
             )
-            fg_ratio = min(
-                (w * 0.96) / img.width,
-                (h * 0.56) / img.height,
-            )
-            fg_w = max(1, int(img.width * fg_ratio * scale_margin))
-            fg_h = max(1, int(img.height * fg_ratio * scale_margin))
-            fg = img.resize((fg_w, fg_h), Image.Resampling.LANCZOS)
-            offset_x = (target_w - fg_w) // 2
-            offset_y = (target_h - fg_h) // 2
-            bg.paste(fg, (offset_x, offset_y))
-            return bg
+            return self._compose_feathered_fullbleed(img, target_w, target_h)
 
         return self._resize_cover(img, target_w, target_h)
 

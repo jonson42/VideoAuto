@@ -42,6 +42,18 @@ SITE_CONTENT_SELECTORS: dict[str, list[str]] = {
     "thanhnien.vn": ["div.detail-content", "div#abody"],
     "dantri.com.vn": ["div.singular-content", "div.dt-news__content"],
     "vietnamnet.vn": ["div.maincontent", "div#maincontent"],
+    "tienphong.vn": ["div.article__body", "div.cms-body", "div.article-body"],
+    "sggp.org.vn": ["div.article__body", "div.cms-body"],
+    "kenh14.vn": ["div.knc-content", "div.detail-content"],
+    "soha.vn": ["div.news-content", "div.detail-content"],
+    "cafef.vn": ["div.detail-content", "div.contentdetail"],
+    "cafebiz.vn": ["div.detail-content", "div.contentdetail"],
+    "laodong.vn": ["div.art-body", "div#gallery-detail-content"],
+    "znews.vn": ["div.the-article-body"],
+    "zingnews.vn": ["div.the-article-body"],
+    "vtv.vn": ["div.ta-justify", "div#entry-body"],
+    "nld.com.vn": ["div.detail-content", "div.content-news-detail"],
+    "24h.com.vn": ["article.cate-24h-foot-arti-deta-info", "div.cate-24h-foot-arti-deta-info"],
 }
 
 # Tên miền ảnh stock có watermark hoặc không tải trực tiếp được cần loại bỏ khi tìm ảnh trên mạng
@@ -250,14 +262,39 @@ class NewsCrawler:
             if site_key in domain:
                 for selector in selectors:
                     node = soup.select_one(selector)
-                    if node:
+                    if node and (len(node.find_all("p")) >= 2 or len(node.find_all("img")) >= 1):
                         return node
 
-        # Fallback cho các trang báo khác
-        for fallback in ("article", "main", "div.content", "div.article-body"):
-            node = soup.select_one(fallback)
-            if node:
-                return node
+        # Fallback thông minh: chấm điểm các khối bài viết thay vì lấy mù thẻ <article> đầu tiên (hay dính thẻ tin liên quan)
+        best_node = None
+        best_score = 0
+        fallback_selectors = (
+            "div.article__body",
+            "div.cms-body",
+            "div.detail-content",
+            "div.article-body",
+            "div.post-content",
+            "div.entry-content",
+            "div.content-detail",
+            "article",
+            "main",
+            "div.content",
+        )
+        for sel in fallback_selectors:
+            for node in soup.select(sel):
+                p_text_len = sum(
+                    len(p.get_text(" ", strip=True))
+                    for p in node.find_all("p")
+                    if len(p.get_text(" ", strip=True)) >= 25
+                )
+                img_bonus = min(len(node.find_all("img")), 10) * 120
+                score = p_text_len + img_bonus
+                if score > best_score:
+                    best_score = score
+                    best_node = node
+
+        if best_node is not None and best_score >= 250:
+            return best_node
         return soup.body or soup
 
     def _extract_article_body(self, container: BeautifulSoup) -> str:
@@ -293,20 +330,31 @@ class NewsCrawler:
         return candidates[0][1]
 
     def _extract_candidate_image_urls(
-        self, soup: BeautifulSoup, container: BeautifulSoup, base_url: str
+        self,
+        soup: BeautifulSoup,
+        container: BeautifulSoup,
+        base_url: str,
+        include_og: bool = True,
     ) -> list[str]:
         raw_urls: list[str] = []
 
-        # 1. Lấy ảnh trong nội dung chính bài báo
+        # 1. Lấy ảnh chất lượng cao nhất trong nội dung chính bài báo
         for img in container.find_all("img"):
             chosen: str | None = None
-            for attr in ("data-srcset", "srcset"):
-                if img.get(attr):
-                    chosen = self._parse_srcset_best(str(img[attr]))
-                    if chosen:
-                        break
+            # Ưu tiên ảnh gốc kích thước lớn nhất (data-large-src / data-original / data-srcset)
+            for attr in ("data-large-src", "data-original", "data-full-src"):
+                val = img.get(attr)
+                if val and not str(val).startswith("data:image"):
+                    chosen = str(val).strip()
+                    break
             if not chosen:
-                for attr in ("data-src", "data-original", "data-lazy-src", "src"):
+                for attr in ("data-srcset", "srcset"):
+                    if img.get(attr):
+                        chosen = self._parse_srcset_best(str(img[attr]))
+                        if chosen:
+                            break
+            if not chosen:
+                for attr in ("data-src", "data-lazy-src", "src"):
                     val = img.get(attr)
                     if val and not str(val).startswith("data:image"):
                         chosen = str(val).strip()
@@ -314,10 +362,11 @@ class NewsCrawler:
             if chosen:
                 raw_urls.append(urljoin(base_url, chosen))
 
-        # 2. Bổ sung ảnh đại diện OpenGraph (thường có chất lượng rất tốt)
-        og_img = soup.find("meta", property="og:image")
-        if og_img and og_img.get("content"):
-            raw_urls.append(urljoin(base_url, str(og_img["content"]).strip()))
+        # 2. Chỉ đưa og:image xuống cuối cùng làm phương án dự phòng (tránh lấy thumbnail cắt ngang 600x315 thay vì ảnh gốc bài viết)
+        if include_og:
+            og_img = soup.find("meta", property="og:image")
+            if og_img and og_img.get("content"):
+                raw_urls.append(urljoin(base_url, str(og_img["content"]).strip()))
 
         # 3. Loại trùng và lọc URL rác/icon
         clean_urls: list[str] = []
@@ -333,68 +382,119 @@ class NewsCrawler:
                 clean_urls.append(url)
         return clean_urls
 
+    @staticmethod
+    def _open_image_bytes(raw_bytes: bytes) -> Image.Image:
+        """Mở ảnh bằng Pillow (hỗ trợ JPG/PNG/WebP/AVIF, có fallback FFmpeg cho AVIF nếu hệ thống thiếu libavif)."""
+        try:
+            with Image.open(BytesIO(raw_bytes)) as img:
+                return img.convert("RGB").copy()
+        except Exception:
+            import subprocess
+            import imageio_ffmpeg
+
+            ff = imageio_ffmpeg.get_ffmpeg_exe()
+            proc = subprocess.run(
+                [
+                    ff,
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    "pipe:0",
+                    "-frames:v",
+                    "1",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "png",
+                    "pipe:1",
+                ],
+                input=raw_bytes,
+                capture_output=True,
+                timeout=15,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                with Image.open(BytesIO(proc.stdout)) as decoded:
+                    return decoded.convert("RGB").copy()
+            raise
+
     def _download_quality_images(
         self, image_urls: list[str], dest_dir: Path
     ) -> list[Path]:
         """
-        Tải ảnh và ưu tiên các ảnh có độ phân giải cao (>= min_image_width),
-        tránh ảnh quá dẹt (banner) hoặc quá nhỏ gây mờ khi dựng video HD 1080x1920.
+        Tải ảnh và ưu tiên các ảnh sắc nét độ phân giải cao (đặc biệt ưu tiên ảnh dọc/cao
+        để dựng video 9:16 không bị bể hình hay zoom quá mức).
         """
         dest_dir.mkdir(parents=True, exist_ok=True)
-        high_res: list[tuple[int, Image.Image, str]] = []
-        fallback_res: list[tuple[int, Image.Image, str]] = []
+        high_res: list[tuple[float, Image.Image, str]] = []
+        fallback_res: list[tuple[float, Image.Image, str]] = []
 
-        for idx, img_url in enumerate(image_urls):
-            if len(high_res) >= self.max_images:
+        # Quét rộng hơn một chút (tối đa 16 URL đầu) để chọn ra max_images ảnh nét nhất
+        scan_limit = max(self.max_images * 3, 12)
+        for idx, img_url in enumerate(image_urls[:scan_limit]):
+            if len(high_res) >= self.max_images + 2:
                 break
             try:
                 resp = self.session.get(img_url, timeout=self.timeout)
                 resp.raise_for_status()
                 content_type = resp.headers.get("Content-Type", "").lower()
                 if "image" not in content_type and not img_url.lower().endswith(
-                    (".jpg", ".jpeg", ".png", ".webp")
+                    (".jpg", ".jpeg", ".png", ".webp", ".avif")
                 ):
                     continue
 
-                with Image.open(BytesIO(resp.content)) as img:
-                    width, height = img.size
-                    if width < self.fallback_image_width or height < 300:
-                        logger.debug(
-                            "Bỏ qua ảnh kích thước nhỏ (%dx%d): %s",
-                            width,
-                            height,
-                            img_url,
-                        )
-                        continue
-                    aspect = width / max(height, 1)
-                    # Loại bỏ banner siêu rộng hoặc cột quảng cáo siêu hẹp
-                    if aspect > 2.6 or aspect < 0.35:
-                        logger.debug(
-                            "Bỏ qua ảnh tỷ lệ bất thường (%dx%d): %s",
-                            width,
-                            height,
-                            img_url,
-                        )
-                        continue
+                rgb_copy = self._open_image_bytes(resp.content)
+                width, height = rgb_copy.size
+                if width < self.fallback_image_width or height < 300:
+                    logger.debug(
+                        "Bỏ qua ảnh kích thước nhỏ (%dx%d): %s",
+                        width,
+                        height,
+                        img_url,
+                    )
+                    continue
+                aspect = width / max(height, 1)
+                # Loại bỏ banner siêu rộng hoặc cột quảng cáo siêu hẹp
+                if aspect > 2.4 or aspect < 0.35:
+                    logger.debug(
+                        "Bỏ qua ảnh tỷ lệ bất thường (%dx%d): %s",
+                        width,
+                        height,
+                        img_url,
+                    )
+                    continue
 
-                    rgb_copy = img.convert("RGB").copy()
-                    area = width * height
-                    if width >= self.min_image_width and height >= 360:
-                        high_res.append((area, rgb_copy, img_url))
-                    else:
-                        fallback_res.append((area, rgb_copy, img_url))
+                # Điểm ưu tiên: độ sắc nét (chiều cao càng gần 1920 càng ít phải phóng to -> cực nét trên 9:16!)
+                vertical_bonus = 1.35 if height >= width else 1.0
+                quality_score = float(width * height) * vertical_bonus
+                if width >= self.min_image_width and height >= 480:
+                    high_res.append((quality_score, rgb_copy, img_url))
+                else:
+                    fallback_res.append((quality_score, rgb_copy, img_url))
             except Exception as exc:
                 logger.debug("Không thể tải/xử lý ảnh #%d (%s): %s", idx, img_url, exc)
 
-        # Ưu tiên ảnh độ phân giải cao nhất, chỉ lấy thêm ảnh dự phòng nếu chưa đủ
-        selected = high_res[: self.max_images]
+        # Chọn ra các ảnh nét nhất nhưng vẫn giữ thứ tự tự nhiên xuất hiện trong bài
+        if len(high_res) > self.max_images:
+            # Sắp xếp lấy top max_images ảnh nét nhất (ưu tiên ảnh cao >= 800px / dọc)
+            indexed = list(enumerate(high_res))
+            top_indices = {
+                i
+                for i, _ in sorted(
+                    indexed, key=lambda pair: pair[1][0], reverse=True
+                )[: self.max_images]
+            }
+            selected = [item for i, item in indexed if i in top_indices]
+        else:
+            selected = list(high_res)
+
         if len(selected) < self.min_images and fallback_res:
             fallback_res.sort(key=lambda item: item[0], reverse=True)
             need = self.max_images - len(selected)
             selected.extend(fallback_res[:need])
 
         saved_paths: list[Path] = []
-        for idx, (_area, rgb_img, _url) in enumerate(selected, start=1):
+        for idx, (_score, rgb_img, _url) in enumerate(selected, start=1):
             out_path = dest_dir / f"img_{idx:02d}.jpg"
             rgb_img.save(out_path, format="JPEG", quality=95, subsampling=0)
             saved_paths.append(out_path)
@@ -594,14 +694,19 @@ class NewsCrawler:
         if len(body_text) < 50:
             raise RuntimeError("Không trích xuất đủ nội dung văn bản từ đường link này.")
 
-        # Tải 1-3 ảnh chất lượng cao
+        # Tải 2-5 ảnh chất lượng cao (ưu tiên ảnh trong nội dung bài trước, chỉ fallback toàn trang nếu thiếu)
         slug = self._make_slug(clean_url)
         img_dir = self.temp_dir / slug / "images"
-        candidate_imgs = self._extract_candidate_image_urls(soup, container, clean_url)
-        if not candidate_imgs:
-            candidate_imgs = self._extract_candidate_image_urls(
-                soup, soup.body or soup, clean_url
+        candidate_imgs = self._extract_candidate_image_urls(
+            soup, container, clean_url, include_og=False
+        )
+        if len(candidate_imgs) < self.min_images:
+            extra_imgs = self._extract_candidate_image_urls(
+                soup, soup.body or soup, clean_url, include_og=True
             )
+            for u in extra_imgs:
+                if u not in candidate_imgs:
+                    candidate_imgs.append(u)
         downloaded_imgs = self._download_quality_images(candidate_imgs, img_dir)
 
         if not downloaded_imgs and not self.auto_fill_images:
