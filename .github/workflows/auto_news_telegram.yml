@@ -79,7 +79,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ENABLED: "true"
-          VIDEO_BITRATE: "5500k"
+          VIDEO_BITRATE: "2200k"
           ARTICLE_URL: ${{ github.event.inputs.article_url || '' }}
           TARGET_PLATFORMS: ${{ github.event.inputs.platforms || 'both' }}
           SCRIPT_STYLE: ${{ github.event.inputs.style || 'viral' }}

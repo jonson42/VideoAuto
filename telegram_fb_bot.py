@@ -17,14 +17,18 @@ Chạy bằng:
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import os
 import re
+import shutil
+import sys
 import tempfile
 import threading
 import time
 from datetime import datetime, timedelta
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -32,10 +36,48 @@ from zoneinfo import ZoneInfo
 import requests
 from dotenv import load_dotenv
 
-from main import load_config, setup_logging
 from uploader import VideoUploader
 
 logger = logging.getLogger("telegram_fb_bot")
+
+
+def _load_config(config_path: str | Path) -> dict[str, Any]:
+    path = Path(config_path)
+    if not path.is_file():
+        example_path = path.with_name("config.example.json")
+        if example_path.is_file():
+            shutil.copyfile(example_path, path)
+        else:
+            return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _setup_logging(log_dir: str | Path) -> None:
+    log_path = Path(log_dir)
+    log_path.mkdir(parents=True, exist_ok=True)
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+    fmt = logging.Formatter(
+        fmt="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.handlers.clear()
+    ch = logging.StreamHandler(sys.stdout)
+    ch.setFormatter(fmt)
+    fh = RotatingFileHandler(
+        log_path / "telegram_fb_bot.log",
+        maxBytes=3 * 1024 * 1024,
+        backupCount=3,
+        encoding="utf-8",
+    )
+    fh.setFormatter(fmt)
+    root.addHandler(ch)
+    root.addHandler(fh)
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 MIN_SCHEDULE_LEAD_SECONDS = 11 * 60  # Meta yêu cầu hẹn trước tối thiểu 10 phút
@@ -124,11 +166,18 @@ def parse_vn_schedule_time(raw_text: str, now_vn: datetime | None = None) -> dat
 
 
 class TelegramFacebookBot:
-    """Bot polling lắng nghe nút bấm chọn video và đăng/hẹn giờ lên Facebook Page."""
+    """Bot lắng nghe nút bấm chọn video và đăng/hẹn giờ lên Facebook Page (local & GitHub Actions)."""
 
-    def __init__(self, config_path: str | Path = "config.json") -> None:
+    def __init__(
+        self,
+        config_path: str | Path = "config.json",
+        state_path: str | Path = "data/telegram_bot_state.json",
+        synchronous: bool = False,
+    ) -> None:
         self.config_path = Path(config_path)
-        self.config = load_config(self.config_path)
+        self.state_path = Path(state_path)
+        self.synchronous = synchronous
+        self.config = _load_config(self.config_path)
         tg_cfg = self.config.get("telegram", {})
 
         self.bot_token: str = (
@@ -146,6 +195,55 @@ class TelegramFacebookBot:
         self.offset = 0
         # Lưu phiên đang chờ người dùng nhập giờ: chat_id -> {file_id, caption, pkg_msg_id}
         self.pending_schedule: dict[str, dict[str, Any]] = {}
+        self._load_state()
+
+    def _load_state(self) -> None:
+        if not self.state_path.is_file():
+            return
+        try:
+            data = json.loads(self.state_path.read_text(encoding="utf-8"))
+            self.offset = int(data.get("offset", 0) or 0)
+            pending = data.get("pending_schedule") or {}
+            if isinstance(pending, dict):
+                self.pending_schedule = pending
+            logger.info(
+                "Đã nạp trạng thái bot: offset=%d, pending_schedule=%d",
+                self.offset,
+                len(self.pending_schedule),
+            )
+        except Exception as exc:
+            logger.warning("Không đọc được state bot (%s): %s", self.state_path, exc)
+
+    def _save_state(self) -> None:
+        try:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "offset": self.offset,
+                "pending_schedule": self.pending_schedule,
+                "updated_at": datetime.now(VN_TZ).isoformat(),
+            }
+            self.state_path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except Exception as exc:
+            logger.warning("Không lưu được state bot (%s): %s", self.state_path, exc)
+
+    def _dispatch_publish(
+        self,
+        chat_id: str,
+        pkg_msg_id: int,
+        file_id: str,
+        caption: str,
+        scheduled_dt: datetime | None,
+    ) -> None:
+        if self.synchronous:
+            self._publish_job(chat_id, pkg_msg_id, file_id, caption, scheduled_dt)
+        else:
+            threading.Thread(
+                target=self._publish_job,
+                args=(chat_id, pkg_msg_id, file_id, caption, scheduled_dt),
+                daemon=True,
+            ).start()
 
     def _tg_post(self, method: str, data: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
         resp = requests.post(f"{self.api_base}/{method}", data=data, timeout=timeout)
@@ -201,7 +299,13 @@ class TelegramFacebookBot:
     def _download_telegram_video(self, file_id: str) -> Path:
         info = self._tg_post("getFile", {"file_id": file_id}, timeout=30)
         if not info.get("ok") or not info.get("result", {}).get("file_path"):
-            raise RuntimeError(f"Không lấy được đường dẫn file từ Telegram: {info}")
+            desc = str(info.get("description") or info)
+            if "file is too big" in desc.lower():
+                raise RuntimeError(
+                    "File video vượt quá giới hạn tải về 20 MB của Telegram Bot API (getFile). "
+                    "Hãy hạ VIDEO_BITRATE xuống khoảng 2200k để video dưới 20 MB."
+                )
+            raise RuntimeError(f"Không lấy được đường dẫn file từ Telegram: {desc}")
         file_path = info["result"]["file_path"]
         download_url = f"{self.file_base}/{file_path}"
 
@@ -226,7 +330,7 @@ class TelegramFacebookBot:
         tmp_video: Path | None = None
         try:
             # Reload config mới nhất để nhận ngay token mới nếu bạn vừa cập nhật config.json
-            cfg = load_config(self.config_path)
+            cfg = _load_config(self.config_path)
             uploader = VideoUploader(cfg)
 
             if scheduled_dt is not None:
@@ -382,11 +486,7 @@ class TelegramFacebookBot:
             self._answer_callback(cb_id)
             return
 
-        threading.Thread(
-            target=self._publish_job,
-            args=(chat_id, pkg_msg_id, file_id, caption, scheduled_dt),
-            daemon=True,
-        ).start()
+        self._dispatch_publish(chat_id, pkg_msg_id, file_id, caption, scheduled_dt)
 
     def _handle_message(self, msg: dict[str, Any]) -> None:
         chat_id = str((msg.get("chat") or {}).get("id", ""))
@@ -397,7 +497,7 @@ class TelegramFacebookBot:
             return
 
         if text.lower() in ("/status", "/start"):
-            cfg = load_config(self.config_path)
+            cfg = _load_config(self.config_path)
             fb = cfg.get("upload", {}).get("facebook", {})
             page_id = os.getenv("FACEBOOK_PAGE_ID") or fb.get("page_id", "")
             has_page = bool(page_id and "YOUR_FACEBOOK_PAGE_ID" not in page_id)
@@ -425,17 +525,65 @@ class TelegramFacebookBot:
                 return
 
             job = self.pending_schedule.pop(chat_id)
-            threading.Thread(
-                target=self._publish_job,
-                args=(
-                    chat_id,
-                    job["pkg_msg_id"],
-                    job["file_id"],
-                    job["caption"],
-                    scheduled_dt,
-                ),
-                daemon=True,
-            ).start()
+            self._save_state()
+            self._dispatch_publish(
+                chat_id,
+                job["pkg_msg_id"],
+                job["file_id"],
+                job["caption"],
+                scheduled_dt,
+            )
+
+    def process_update(self, update: dict[str, Any]) -> None:
+        """Xử lý 1 bản ghi update từ Telegram (dùng chung cho polling & repository_dispatch)."""
+        if "update_id" in update:
+            next_offset = int(update["update_id"]) + 1
+            if next_offset > self.offset:
+                self.offset = next_offset
+        if "callback_query" in update:
+            self._handle_callback(update["callback_query"])
+        elif "message" in update:
+            self._handle_message(update["message"])
+        self._save_state()
+
+    def run_once(self, max_batches: int = 10) -> int:
+        """
+        Chế độ chạy 1 lượt (dùng cho GitHub Actions):
+        Rút toàn bộ nút bấm / tin nhắn đang chờ trên Telegram, xử lý đồng bộ rồi lưu state và thoát.
+        """
+        processed = 0
+        for _ in range(max_batches):
+            resp = requests.get(
+                f"{self.api_base}/getUpdates",
+                params={
+                    "offset": self.offset,
+                    "timeout": 0,
+                    "limit": 50,
+                    "allowed_updates": json.dumps(["message", "callback_query"]),
+                },
+                timeout=30,
+            ).json()
+            if not resp.get("ok"):
+                err = str(resp.get("description") or resp)
+                if "webhook" in err.lower():
+                    logger.warning(
+                        "Bot đang gắn Webhook nên không dùng được getUpdates: %s", err
+                    )
+                else:
+                    logger.error("Telegram getUpdates lỗi: %s", err)
+                break
+
+            updates = resp.get("result") or []
+            if not updates:
+                break
+
+            for update in updates:
+                self.process_update(update)
+                processed += 1
+
+        self._save_state()
+        logger.info("Hoàn tất phiên --once: đã xử lý %d sự kiện Telegram.", processed)
+        return processed
 
     def run_forever(self) -> None:
         logger.info("=" * 60)
@@ -459,11 +607,7 @@ class TelegramFacebookBot:
                     continue
 
                 for update in resp.get("result", []):
-                    self.offset = int(update["update_id"]) + 1
-                    if "callback_query" in update:
-                        self._handle_callback(update["callback_query"])
-                    elif "message" in update:
-                        self._handle_message(update["message"])
+                    self.process_update(update)
             except KeyboardInterrupt:
                 logger.info("Đã dừng Bot Telegram -> Facebook.")
                 break
@@ -472,11 +616,67 @@ class TelegramFacebookBot:
                 time.sleep(3)
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Bot Telegram lắng nghe nút bấm đăng / hẹn giờ Facebook Reels."
+    )
+    parser.add_argument(
+        "--config",
+        default="config.json",
+        help="Đường dẫn file cấu hình (mặc định: config.json).",
+    )
+    parser.add_argument(
+        "--state-file",
+        default="data/telegram_bot_state.json",
+        help="File lưu offset & trạng thái hẹn giờ (mặc định: data/telegram_bot_state.json).",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Chạy 1 lượt rút hết nút bấm đang chờ trên Telegram rồi thoát (cho GitHub Actions).",
+    )
+    parser.add_argument(
+        "--update-env",
+        default="",
+        help="Tên biến môi trường chứa JSON 1 Telegram update (cho GitHub Actions repository_dispatch).",
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
     load_dotenv()
-    cfg = load_config("config.json")
-    setup_logging(cfg.get("general", {}).get("log_dir", "logs"))
-    bot = TelegramFacebookBot("config.json")
+    args = parse_args()
+    cfg = _load_config(args.config)
+    _setup_logging(cfg.get("general", {}).get("log_dir", "logs"))
+
+    if args.update_env:
+        raw_json = os.getenv(args.update_env, "").strip()
+        if not raw_json:
+            logger.warning("Biến môi trường %s rỗng -> không có update để xử lý.", args.update_env)
+            return
+        update = json.loads(raw_json)
+        bot = TelegramFacebookBot(
+            config_path=args.config,
+            state_path=args.state_file,
+            synchronous=True,
+        )
+        bot.process_update(update)
+        return
+
+    if args.once:
+        bot = TelegramFacebookBot(
+            config_path=args.config,
+            state_path=args.state_file,
+            synchronous=True,
+        )
+        bot.run_once()
+        return
+
+    bot = TelegramFacebookBot(
+        config_path=args.config,
+        state_path=args.state_file,
+        synchronous=False,
+    )
     bot.run_forever()
 
 

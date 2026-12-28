@@ -1,0 +1,62 @@
+name: Telegram Button -> Publish Facebook Reels
+
+on:
+  # 1. Tự động kiểm tra nút bấm Telegram mỗi 5 phút (tự chạy khi nhánh được merge vào main)
+  schedule:
+    - cron: "*/5 * * * *"
+
+  # 2. Kích hoạt TỨC THÌ khi dùng Cloudflare Worker chuyển tiếp Webhook Telegram
+  repository_dispatch:
+    types:
+      - telegram-fb-action
+
+  # 3. Cho phép bấm chạy kiểm tra thủ công trên GitHub Actions UI
+  workflow_dispatch:
+
+concurrency:
+  group: telegram-fb-publisher
+  cancel-in-progress: false
+
+jobs:
+  handle-telegram-actions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lightweight dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests python-dotenv tzdata
+
+      - name: Restore Telegram bot state (offset & pending schedule)
+        uses: actions/cache@v4
+        with:
+          path: data/telegram_bot_state.json
+          key: tg-fb-state-${{ github.run_id }}
+          restore-keys: |
+            tg-fb-state-
+
+      - name: Process Telegram button clicks & publish/schedule Facebook Reels
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
+          FACEBOOK_PAGE_ACCESS_TOKEN: ${{ secrets.FACEBOOK_PAGE_ACCESS_TOKEN }}
+          TELEGRAM_UPDATE_JSON: ${{ github.event_name == 'repository_dispatch' && toJson(github.event.client_payload.update) || '' }}
+        run: |
+          mkdir -p data logs
+          if [ "${{ github.event_name }}" = "repository_dispatch" ] && [ -n "$TELEGRAM_UPDATE_JSON" ] && [ "$TELEGRAM_UPDATE_JSON" != "null" ]; then
+            echo "Running instant repository_dispatch mode..."
+            python telegram_fb_bot.py --update-env TELEGRAM_UPDATE_JSON
+          else
+            echo "Running scheduled/manual --once polling mode..."
+            python telegram_fb_bot.py --once
+          fi
