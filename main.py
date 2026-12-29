@@ -93,6 +93,11 @@ def load_config(config_path: str | Path) -> dict[str, Any]:
         cfg.setdefault("tts", {})["provider"] = os.getenv("TTS_PROVIDER", "").strip()
     if os.getenv("VIDEO_BITRATE"):
         cfg.setdefault("video", {})["bitrate"] = os.getenv("VIDEO_BITRATE", "").strip()
+    outro_env = os.getenv("OUTRO_ENABLED", "").strip().lower()
+    if outro_env in ("1", "true", "yes", "on"):
+        cfg.setdefault("video", {})["outro_enabled"] = True
+    elif outro_env in ("0", "false", "no", "off"):
+        cfg.setdefault("video", {})["outro_enabled"] = False
     if os.getenv("TELEGRAM_ENABLED", "").lower() in ("1", "true", "yes"):
         cfg.setdefault("telegram", {})["enabled"] = True
 

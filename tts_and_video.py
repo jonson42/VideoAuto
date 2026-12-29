@@ -208,8 +208,14 @@ class TTSAndVideoBuilder:
         self.bg_music_volume: float = float(
             self.video_cfg.get("bg_music_volume", 0.08)
         )
-        # Video kết (Outro bản quyền riêng)
-        self.outro_enabled: bool = bool(self.video_cfg.get("outro_enabled", True))
+        # Video kết (Outro bản quyền riêng - hỗ trợ ghi đè bằng biến môi trường/Secret OUTRO_ENABLED)
+        outro_env = os.getenv("OUTRO_ENABLED", "").strip().lower()
+        if outro_env in ("1", "true", "yes", "on"):
+            self.outro_enabled = True
+        elif outro_env in ("0", "false", "no", "off"):
+            self.outro_enabled = False
+        else:
+            self.outro_enabled = bool(self.video_cfg.get("outro_enabled", True))
         self.outro_video_path: str = str(
             self.video_cfg.get("outro_video_path", "data/video_ended.mp4")
         ).strip()

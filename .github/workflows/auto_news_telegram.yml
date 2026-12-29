@@ -80,6 +80,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_ENABLED: "true"
           VIDEO_BITRATE: "2200k"
+          OUTRO_ENABLED: ${{ secrets.OUTRO_ENABLED }}
           ARTICLE_URL: ${{ github.event.inputs.article_url || '' }}
           TARGET_PLATFORMS: ${{ github.event.inputs.platforms || 'both' }}
           SCRIPT_STYLE: ${{ github.event.inputs.style || 'viral' }}
