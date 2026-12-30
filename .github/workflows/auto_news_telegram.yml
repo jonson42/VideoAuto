@@ -15,14 +15,15 @@ on:
         default: ""
         type: string
       platforms:
-        description: "Nền tảng xuất video"
+        description: "Nền tảng xuất video (secret = dùng theo Secret VIDEO_PLATFORM_MODE: 1=FB, 2=TikTok, 3=Cả 2)"
         required: false
-        default: "both"
+        default: "secret"
         type: choice
         options:
-          - both
+          - secret
           - facebook
           - tiktok
+          - both
       style:
         description: "Phong cách kịch bản"
         required: false
@@ -81,8 +82,9 @@ jobs:
           TELEGRAM_ENABLED: "true"
           VIDEO_BITRATE: "2200k"
           OUTRO_ENABLED: ${{ secrets.OUTRO_ENABLED }}
+          VIDEO_PLATFORM_MODE: ${{ secrets.VIDEO_PLATFORM_MODE }}
           ARTICLE_URL: ${{ github.event.inputs.article_url || '' }}
-          TARGET_PLATFORMS: ${{ github.event.inputs.platforms || 'both' }}
+          TARGET_PLATFORMS: ${{ github.event.inputs.platforms || 'secret' }}
           SCRIPT_STYLE: ${{ github.event.inputs.style || 'viral' }}
         run: |
           mkdir -p data output temp logs
@@ -90,9 +92,22 @@ jobs:
             PLAT_ARGS="--platforms facebook"
           elif [ "$TARGET_PLATFORMS" = "tiktok" ]; then
             PLAT_ARGS="--platforms tiktok"
-          else
+          elif [ "$TARGET_PLATFORMS" = "both" ]; then
             PLAT_ARGS="--platforms tiktok facebook"
+          else
+            case "$VIDEO_PLATFORM_MODE" in
+              1|facebook|fb)
+                PLAT_ARGS="--platforms facebook"
+                ;;
+              2|tiktok|tt)
+                PLAT_ARGS="--platforms tiktok"
+                ;;
+              *)
+                PLAT_ARGS="--platforms tiktok facebook"
+                ;;
+            esac
           fi
+          echo "Selected platform args: $PLAT_ARGS"
 
           if [ -n "$ARTICLE_URL" ]; then
             echo "Running URL mode: $ARTICLE_URL"

@@ -98,6 +98,13 @@ def load_config(config_path: str | Path) -> dict[str, Any]:
         cfg.setdefault("video", {})["outro_enabled"] = True
     elif outro_env in ("0", "false", "no", "off"):
         cfg.setdefault("video", {})["outro_enabled"] = False
+    platform_mode = os.getenv("VIDEO_PLATFORM_MODE", "").strip().lower()
+    if platform_mode in ("1", "facebook", "fb"):
+        cfg.setdefault("video", {})["export_platforms"] = ["facebook"]
+    elif platform_mode in ("2", "tiktok", "tt"):
+        cfg.setdefault("video", {})["export_platforms"] = ["tiktok"]
+    elif platform_mode in ("3", "both", "all"):
+        cfg.setdefault("video", {})["export_platforms"] = ["tiktok", "facebook"]
     if os.getenv("TELEGRAM_ENABLED", "").lower() in ("1", "true", "yes"):
         cfg.setdefault("telegram", {})["enabled"] = True
 
